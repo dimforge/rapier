@@ -136,7 +136,24 @@ impl PhysicsPipeline {
     fn join_deferred_bvh_optimize(&mut self, broad_phase: &mut BroadPhaseBvh) {
         #[cfg(feature = "parallel")]
         if let Some(rx) = self.deferred_bvh.get_mut().unwrap().take() {
-            let task = rx.recv().expect("the deferred BVH optimization task died");
+            // Wait without blocking the pool. `step` runs on a pool worker, and the task was
+            // `rayon::spawn`ed from that same worker, so it sits on this worker's own deque;
+            // rayon wakes no sleeping worker for a local push. Blocking in `recv` here can
+            // leave nobody to run it. Keep running pending pool work (the task itself, at
+            // least) until the result arrives.
+            let task = loop {
+                match rx.try_recv() {
+                    Ok(task) => break task,
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {
+                        if !matches!(rayon::yield_now(), Some(rayon::Yield::Executed)) {
+                            std::thread::yield_now();
+                        }
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        panic!("the deferred BVH optimization task died")
+                    }
+                }
+            };
             broad_phase.finish_deferred_optimize(task);
             return;
         }
