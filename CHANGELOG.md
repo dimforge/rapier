@@ -1,3 +1,11 @@
+## Unreleased
+
+### Fixed
+
+- With the `parallel` feature and a pool of two or more workers, a step could wait forever for the
+  deferred BVH optimization: `join_deferred_bvh_optimize` blocked in `recv` on the worker whose own
+  deque held the task. It now runs pending pool work while it waits (#1095).
+
 ## v0.36.1 (4 October 2026)
 
 ### Added
