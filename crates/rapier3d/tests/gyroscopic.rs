@@ -277,3 +277,39 @@ fn intermediate_axis_spin_flips() {
         "a box spun about its intermediate axis changed its kinetic energy (relative error = {energy_err})"
     );
 }
+
+/// Steps for `seconds` and returns the final `|w|` over the initial one.
+fn speed_ratio_after(world: &mut PhysicsWorld, handle: RigidBodyHandle, seconds: f32) -> f32 {
+    let w0 = world.bodies[handle].angvel().length();
+    let steps = (seconds / world.integration_parameters.dt) as usize;
+    for _ in 0..steps {
+        world.step();
+    }
+    world.bodies[handle].angvel().length() / w0
+}
+
+#[test]
+fn free_spin_keeps_its_speed() {
+    // A ball: `w × I·w = 0`, so the gyroscopic step must leave `w` as it is. Rebuilding `w`
+    // from the new momentum through the body's f32 rotation every substep made it drift
+    // (https://github.com/dimforge/rapier/issues/1100).
+    let w = Vector::new(3.0, 40.0, 7.0);
+    let ball = ColliderBuilder::ball(0.5);
+    let (mut world, handle) = spinning_about(ball, w.normalize(), w.length(), 1.0 / 240.0);
+    world.integration_parameters.num_solver_iterations = 16;
+    let ratio = speed_ratio_after(&mut world, handle, 30.0);
+    assert!(
+        (ratio - 1.0).abs() < 1.0e-4,
+        "a free ball's angular speed drifted (ratio = {ratio})"
+    );
+
+    // A disc spinning about its major axis: the new momentum is close to the old one, where
+    // the rescale to the old `|L|` must not round `|L|` in one direction every substep.
+    let disc = ColliderBuilder::cylinder(0.005, 0.0215);
+    let (mut world, handle) = spinning_about(disc, Vector::Y, 100.0, 1.0 / 480.0);
+    let ratio = speed_ratio_after(&mut world, handle, 30.0);
+    assert!(
+        (ratio - 1.0).abs() < 1.0e-4,
+        "a free disc's angular speed drifted (ratio = {ratio})"
+    );
+}

@@ -12,12 +12,8 @@ use crate::dynamics::{
 use crate::geometry::{
     ColliderHandle, ColliderMassProps, ColliderParent, ColliderPosition, ColliderSet, ColliderShape,
 };
-#[cfg(feature = "dim3")]
-use crate::math::Matrix;
 use crate::math::{AngVector, Pose, Real, Rotation, Vector, rotation_from_angle};
 use crate::utils::CrossProduct;
-#[cfg(feature = "dim3")]
-use crate::utils::CrossProductMatrix;
 
 #[cfg(feature = "dim2")]
 use crate::num::Zero;
@@ -2206,21 +2202,50 @@ pub(crate) fn gyroscopic_corrected_angvel(
     //       where `J` is nearly singular (a large `dt` on the unstable intermediate axis).
     let w = principal_axes.inverse() * angvel;
     let curr_momentum = principal_inertia * w;
-    let jacobian = Matrix::IDENTITY
-        + (w.gcross_matrix()
-            - curr_momentum.gcross_matrix() * Matrix::from_diagonal(inv_principal_inertia))
-            * (dt * 0.5);
-    if jacobian.determinant() == 0.0 {
+    let curr_momentum_sqnorm = curr_momentum.length_squared();
+    if curr_momentum_sqnorm == 0.0 {
         return angvel;
     }
-    let new_momentum = curr_momentum - jacobian.inverse() * w.cross(curr_momentum) * dt;
-    let new_momentum_sqnorm = new_momentum.length_squared();
-
-    if new_momentum_sqnorm != 0.0 && new_momentum_sqnorm.is_finite() {
-        let capped_momentum =
-            new_momentum * (curr_momentum.length_squared() / new_momentum_sqnorm).sqrt();
-        principal_axes * (inv_principal_inertia * capped_momentum)
-    } else {
-        angvel
+    // Column `k` of `J = Id + dt/2·([w]× - [L]×·I⁻¹)` is `e_k + dt/2·(w - I⁻¹_k·L) × e_k`, and
+    // `J⁻¹·(w × L)` is solved by Cramer's rule.
+    let half_dt = dt * 0.5;
+    let column = |k: usize, e: AngVector| {
+        e + (w - curr_momentum * inv_principal_inertia[k]).cross(e) * half_dt
+    };
+    let (c0, c1, c2) = (
+        column(0, AngVector::X),
+        column(1, AngVector::Y),
+        column(2, AngVector::Z),
+    );
+    let (r0, r1, r2) = (c1.cross(c2), c2.cross(c0), c0.cross(c1));
+    let det = c2.dot(r2);
+    if det == 0.0 {
+        return angvel;
     }
+    let rhs = w.cross(curr_momentum);
+    let delta = AngVector::new(r0.dot(rhs), r1.dot(rhs), r2.dot(rhs)) * (-dt / det);
+
+    // NOTE: the rescale is `L' = (L + delta)·s` with `s = |L| / |L + delta|`. Where `L + delta`
+    //       is close to `L`, `s` is within a few ulps of 1 and rounding it changes `|L|` the same
+    //       way at every substep, so `L' - L` is formed from `s - 1` written to keep its relative
+    //       accuracy: `s - 1 = -q / (r·(1 + r))` with `r = sqrt(1 + q)`.
+    let q = (2.0 * curr_momentum.dot(delta) + delta.length_squared()) / curr_momentum_sqnorm;
+    let r = (1.0 + q).sqrt();
+    let s_minus_1 = -q / (r * (1.0 + r));
+    let momentum_change = delta * (1.0 + s_minus_1) + curr_momentum * s_minus_1;
+    if !momentum_change.is_finite() {
+        return angvel;
+    }
+
+    // NOTE: only the change goes back through `principal_axes`. Rebuilding all of `w` from `L'`
+    //       passes it through the rotation twice per substep, and the rotation's few-ulp norm
+    //       error adds up to a steady drift of `|w|` (a free ball sped up 1.4% a minute at 1/480,
+    //       https://github.com/dimforge/rapier/issues/1100). Axes with a zero inverse inertia
+    //       still lose their angular velocity, as they did when `w` was rebuilt from `L'`.
+    let dropped = AngVector::select(
+        inv_principal_inertia.cmpeq(AngVector::ZERO),
+        w,
+        AngVector::ZERO,
+    );
+    angvel + principal_axes * (inv_principal_inertia * momentum_change - dropped)
 }
