@@ -2178,9 +2178,10 @@ impl From<RigidBodyBuilder> for RigidBody {
     }
 }
 
-/// One explicit, angular-momentum-preserving gyroscopic correction of a world-space angular velocity,
-/// computed in the world principal-inertia frame (`principal_axes`) so `w × I·w` is exact for tilted
-/// axes. Shared by [`RigidBody::angvel_with_gyroscopic_forces`] and the solver's per-substep pass.
+/// One angular-momentum-preserving gyroscopic step of a world-space angular velocity: the
+/// torque-free Euler equations `dL/dt = -w × L` (with `w = I⁻¹·L`) over `dt`, computed in the
+/// world principal-inertia frame (`principal_axes`) so the inertia is diagonal for tilted axes
+/// too. Shared by [`RigidBody::angvel_with_gyroscopic_forces`] and the solver's per-substep pass.
 #[cfg(feature = "dim3")]
 #[inline]
 pub(crate) fn gyroscopic_corrected_angvel(
@@ -2190,20 +2191,61 @@ pub(crate) fn gyroscopic_corrected_angvel(
     inv_principal_inertia: AngVector,
     dt: Real,
 ) -> AngVector {
-    // NOTE: integrating the gyroscopic forces implicitly are both slower and
-    //       very dissipative. Instead, we only keep the explicit term and
-    //       ensure angular momentum is preserved (similar to Jolt).
+    // NOTE: an explicit Euler step `L - dt·w × L`, even rescaled to the old `|L|`, multiplies
+    //       the wobble of a spin about the major or the minor principal axis by
+    //       `sqrt(1 + (Ω·dt)²)` (`Ω` being the wobble's frequency in the body frame), so a
+    //       fast-spinning body tumbles (https://github.com/dimforge/rapier/issues/1098).
+    //       Instead, we take one Newton step of the implicit midpoint rule from `L`:
+    //       `L' = L - dt·J⁻¹·(w × L)` with `J = Id + dt/2·∂(w × L)/∂L`. Its factor on that
+    //       wobble is exactly 1, so it neither grows nor damps it, and it is a single 3×3 solve.
+    //       Rescaling to the old `|L|` keeps the momentum's magnitude exact, and bounds the step
+    //       where `J` is nearly singular (a large `dt` on the unstable intermediate axis).
     let w = principal_axes.inverse() * angvel;
     let curr_momentum = principal_inertia * w;
-    let explicit_gyro_momentum = -w.cross(curr_momentum) * dt;
-    let total_momentum = curr_momentum + explicit_gyro_momentum;
-    let total_momentum_sqnorm = total_momentum.length_squared();
-
-    if total_momentum_sqnorm != 0.0 {
-        let capped_momentum =
-            total_momentum * (curr_momentum.length_squared() / total_momentum_sqnorm).sqrt();
-        principal_axes * (inv_principal_inertia * capped_momentum)
-    } else {
-        angvel
+    let curr_momentum_sqnorm = curr_momentum.length_squared();
+    if curr_momentum_sqnorm == 0.0 {
+        return angvel;
     }
+    // Column `k` of `J = Id + dt/2·([w]× - [L]×·I⁻¹)` is `e_k + dt/2·(w - I⁻¹_k·L) × e_k`, and
+    // `J⁻¹·(w × L)` is solved by Cramer's rule.
+    let half_dt = dt * 0.5;
+    let column = |k: usize, e: AngVector| {
+        e + (w - curr_momentum * inv_principal_inertia[k]).cross(e) * half_dt
+    };
+    let (c0, c1, c2) = (
+        column(0, AngVector::X),
+        column(1, AngVector::Y),
+        column(2, AngVector::Z),
+    );
+    let (r0, r1, r2) = (c1.cross(c2), c2.cross(c0), c0.cross(c1));
+    let det = c2.dot(r2);
+    if det == 0.0 {
+        return angvel;
+    }
+    let rhs = w.cross(curr_momentum);
+    let delta = AngVector::new(r0.dot(rhs), r1.dot(rhs), r2.dot(rhs)) * (-dt / det);
+
+    // NOTE: the rescale is `L' = (L + delta)·s` with `s = |L| / |L + delta|`. Where `L + delta`
+    //       is close to `L`, `s` is within a few ulps of 1 and rounding it changes `|L|` the same
+    //       way at every substep, so `L' - L` is formed from `s - 1` written to keep its relative
+    //       accuracy: `s - 1 = -q / (r·(1 + r))` with `r = sqrt(1 + q)`.
+    let q = (2.0 * curr_momentum.dot(delta) + delta.length_squared()) / curr_momentum_sqnorm;
+    let r = (1.0 + q).sqrt();
+    let s_minus_1 = -q / (r * (1.0 + r));
+    let momentum_change = delta * (1.0 + s_minus_1) + curr_momentum * s_minus_1;
+    if !momentum_change.is_finite() {
+        return angvel;
+    }
+
+    // NOTE: only the change goes back through `principal_axes`. Rebuilding all of `w` from `L'`
+    //       passes it through the rotation twice per substep, and the rotation's few-ulp norm
+    //       error adds up to a steady drift of `|w|` (a free ball sped up 1.4% a minute at 1/480,
+    //       https://github.com/dimforge/rapier/issues/1100). Axes with a zero inverse inertia
+    //       still lose their angular velocity, as they did when `w` was rebuilt from `L'`.
+    let dropped = AngVector::select(
+        inv_principal_inertia.cmpeq(AngVector::ZERO),
+        w,
+        AngVector::ZERO,
+    );
+    angvel + principal_axes * (inv_principal_inertia * momentum_change - dropped)
 }
