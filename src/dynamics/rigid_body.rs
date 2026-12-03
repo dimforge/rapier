@@ -12,8 +12,12 @@ use crate::dynamics::{
 use crate::geometry::{
     ColliderHandle, ColliderMassProps, ColliderParent, ColliderPosition, ColliderSet, ColliderShape,
 };
+#[cfg(feature = "dim3")]
+use crate::math::Matrix;
 use crate::math::{AngVector, Pose, Real, Rotation, Vector, rotation_from_angle};
 use crate::utils::CrossProduct;
+#[cfg(feature = "dim3")]
+use crate::utils::CrossProductMatrix;
 
 #[cfg(feature = "dim2")]
 use crate::num::Zero;
@@ -2178,9 +2182,10 @@ impl From<RigidBodyBuilder> for RigidBody {
     }
 }
 
-/// One explicit, angular-momentum-preserving gyroscopic correction of a world-space angular velocity,
-/// computed in the world principal-inertia frame (`principal_axes`) so `w × I·w` is exact for tilted
-/// axes. Shared by [`RigidBody::angvel_with_gyroscopic_forces`] and the solver's per-substep pass.
+/// One angular-momentum-preserving gyroscopic step of a world-space angular velocity: the
+/// torque-free Euler equations `dL/dt = -w × L` (with `w = I⁻¹·L`) over `dt`, computed in the
+/// world principal-inertia frame (`principal_axes`) so the inertia is diagonal for tilted axes
+/// too. Shared by [`RigidBody::angvel_with_gyroscopic_forces`] and the solver's per-substep pass.
 #[cfg(feature = "dim3")]
 #[inline]
 pub(crate) fn gyroscopic_corrected_angvel(
@@ -2190,18 +2195,30 @@ pub(crate) fn gyroscopic_corrected_angvel(
     inv_principal_inertia: AngVector,
     dt: Real,
 ) -> AngVector {
-    // NOTE: integrating the gyroscopic forces implicitly are both slower and
-    //       very dissipative. Instead, we only keep the explicit term and
-    //       ensure angular momentum is preserved (similar to Jolt).
+    // NOTE: an explicit Euler step `L - dt·w × L`, even rescaled to the old `|L|`, multiplies
+    //       the wobble of a spin about the major or the minor principal axis by
+    //       `sqrt(1 + (Ω·dt)²)` (`Ω` being the wobble's frequency in the body frame), so a
+    //       fast-spinning body tumbles (https://github.com/dimforge/rapier/issues/1098).
+    //       Instead, we take one Newton step of the implicit midpoint rule from `L`:
+    //       `L' = L - dt·J⁻¹·(w × L)` with `J = Id + dt/2·∂(w × L)/∂L`. Its factor on that
+    //       wobble is exactly 1, so it neither grows nor damps it, and it is a single 3×3 solve.
+    //       Rescaling to the old `|L|` keeps the momentum's magnitude exact, and bounds the step
+    //       where `J` is nearly singular (a large `dt` on the unstable intermediate axis).
     let w = principal_axes.inverse() * angvel;
     let curr_momentum = principal_inertia * w;
-    let explicit_gyro_momentum = -w.cross(curr_momentum) * dt;
-    let total_momentum = curr_momentum + explicit_gyro_momentum;
-    let total_momentum_sqnorm = total_momentum.length_squared();
+    let jacobian = Matrix::IDENTITY
+        + (w.gcross_matrix()
+            - curr_momentum.gcross_matrix() * Matrix::from_diagonal(inv_principal_inertia))
+            * (dt * 0.5);
+    if jacobian.determinant() == 0.0 {
+        return angvel;
+    }
+    let new_momentum = curr_momentum - jacobian.inverse() * w.cross(curr_momentum) * dt;
+    let new_momentum_sqnorm = new_momentum.length_squared();
 
-    if total_momentum_sqnorm != 0.0 {
+    if new_momentum_sqnorm != 0.0 && new_momentum_sqnorm.is_finite() {
         let capped_momentum =
-            total_momentum * (curr_momentum.length_squared() / total_momentum_sqnorm).sqrt();
+            new_momentum * (curr_momentum.length_squared() / new_momentum_sqnorm).sqrt();
         principal_axes * (inv_principal_inertia * capped_momentum)
     } else {
         angvel
