@@ -1,3 +1,17 @@
+## Unreleased
+
+### Modified
+
+- Continuous collision detection only prepares the children of a fast compound for the targets that
+  are cast child by child.
+
+### Fixed
+
+- Fast bodies are now swept against `HalfSpace` colliders like against a fixed cuboid. They used to
+  get as deep into a half-space as they move in one step, because
+  `QueryDispatcher::cast_shapes_nonlinear` doesn't support half-spaces. Cylinders and cones that are
+  children of a compound are still not swept against them.
+
 ## v0.36.1 (4 October 2026)
 
 ### Added

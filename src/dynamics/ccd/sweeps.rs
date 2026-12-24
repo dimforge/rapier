@@ -5,19 +5,18 @@
 use crate::alloc_prelude::*;
 use crate::dynamics::{RigidBody, RigidBodyHandle, RigidBodySet, SoftBodySet};
 use crate::geometry::{Collider, ColliderHandle, ColliderSet};
-use crate::math::{Pose, Real, Vector};
+use crate::math::{Pose, Real, Rotation, Vector};
 use crate::parry::bounding_volume::Aabb;
 use crate::parry::bounding_volume::BoundingVolume;
 use crate::parry::partitioning::Bvh;
 use crate::pipeline::{ActiveHooks, PairFilterContext, PhysicsHooks};
-#[cfg(feature = "dim2")]
-use parry::query::sweep_toi::CORE_FRACTION;
+use core::cell::OnceCell;
 use parry::query::sweep_toi::{
-    Sweep, SweepCompositeFastShape, SweepToiStatus, ToiProxy, sweep_time_of_impact,
-    sweep_time_of_impact_composite,
+    CORE_FRACTION, Sweep, SweepCompositeFastShape, SweepToiStatus, TOI_PROXY_INLINE_POINTS,
+    ToiProxy, sweep_time_of_impact, sweep_time_of_impact_composite,
 };
 use parry::query::{NonlinearRigidMotion, QueryDispatcher};
-use parry::shape::{Shape, TypedShape};
+use parry::shape::{Cuboid, HalfSpace, Shape, TypedShape};
 
 /// Is `rb` a *fixed* CCD target? A parentless collider (`rb == None`) and a
 /// `Fixed` parent body are both fixed. Kinematic and dynamic parents are not.
@@ -217,8 +216,9 @@ enum FastShapeKind<'a> {
     /// A single convex point-cloud shape: the exact proxy sweep.
     Convex(FastSubShape<'a>),
     /// A compound: each point-cloud child sweeps independently, each running its own TOI.
-    /// Children without a point-cloud proxy are skipped.
-    Compound(Vec<FastSubShape<'a>>),
+    /// Children without a point-cloud proxy are skipped. Built by the first target that is cast
+    /// child by child: whole-collider casts and half-spaces out of reach never need them.
+    Compound(OnceCell<Vec<FastSubShape<'a>>>),
     /// Cylinders, cones, half-spaces, custom shapes: nonlinear shape-cast fallback.
     Nonlinear,
 }
@@ -228,6 +228,9 @@ struct FastColliderInfo<'a> {
     collider: &'a Collider,
     body: &'a RigidBody,
     kind: FastShapeKind<'a>,
+    start: Pose,
+    end: Pose,
+    local_com: Vector,
 }
 
 impl<'a> FastColliderInfo<'a> {
@@ -254,27 +257,14 @@ impl<'a> FastColliderInfo<'a> {
                 min_extent: shape.ccd_thickness(),
             })
         } else if let TypedShape::Compound(compound) = shape.as_typed_shape() {
-            let children: Vec<_> = compound
+            let any_swept = compound
                 .shapes()
                 .iter()
-                .filter_map(|(child_pose, child_shape)| {
-                    let proxy = ToiProxy::from_shape(child_shape.as_ref())?;
-                    Some(FastSubShape {
-                        proxy,
-                        sweep: Sweep::from_poses(
-                            &(*start * *child_pose),
-                            &(*end * *child_pose),
-                            child_pose.inverse_transform_point(local_com),
-                        ),
-                        local_centroid: child_shape.mass_properties(1.0).local_com,
-                        min_extent: child_shape.ccd_thickness(),
-                    })
-                })
-                .collect();
-            if children.is_empty() {
+                .any(|(_, child)| ToiProxy::from_shape(child.as_ref()).is_some());
+            if !any_swept {
                 return None;
             }
-            FastShapeKind::Compound(children)
+            FastShapeKind::Compound(OnceCell::new())
         } else {
             FastShapeKind::Nonlinear
         };
@@ -283,7 +273,64 @@ impl<'a> FastColliderInfo<'a> {
             collider,
             body,
             kind,
+            start: *start,
+            end: *end,
+            local_com,
         })
+    }
+
+    /// Is the collider convex, or a compound of convex children?
+    fn is_made_of_convex_pieces(&self) -> bool {
+        match &self.kind {
+            FastShapeKind::Convex(_) | FastShapeKind::Compound(_) => true,
+            FastShapeKind::Nonlinear => self.collider.shape.as_support_map().is_some(),
+        }
+    }
+
+    /// The points of a convex shape that are the furthest along the world-space direction `dir`
+    /// at evenly spaced moments of the sweep. A plane can't touch any others, so this is how shapes
+    /// without a point-cloud proxy (cylinders, cones) are swept against half-spaces. A shape that
+    /// spins by half a turn in one step can get deeper between two samples, by a few percent of its
+    /// radius.
+    fn support_points(&self, dir: Vector) -> Option<FastSubShape<'static>> {
+        let shape = self.collider.shape.as_ref();
+        let map = shape.as_support_map()?;
+        let sweep = Sweep::from_poses(&self.start, &self.end, self.local_com);
+        let points: [Vector; TOI_PROXY_INLINE_POINTS] = core::array::from_fn(|i| {
+            let t = i as Real / (TOI_PROXY_INLINE_POINTS - 1) as Real;
+            map.local_support_point(sweep.transform_at(t).inverse_transform_vector(dir))
+        });
+        Some(FastSubShape {
+            proxy: ToiProxy::from_array(points, 0.0),
+            sweep,
+            local_centroid: shape.mass_properties(1.0).local_com,
+            // Not `ccd_thickness`: for a cylinder that is its radius, also if it is flatter than that.
+            min_extent: shape.compute_local_aabb().half_extents().min_element(),
+        })
+    }
+
+    /// The sweepable children of a compound, each with its own sweep.
+    fn compound_children(&self) -> Vec<FastSubShape<'a>> {
+        let TypedShape::Compound(compound) = self.collider.shape.as_typed_shape() else {
+            return Vec::new();
+        };
+        compound
+            .shapes()
+            .iter()
+            .filter_map(|(child_pose, child_shape)| {
+                let proxy = ToiProxy::from_shape(child_shape.as_ref())?;
+                Some(FastSubShape {
+                    proxy,
+                    sweep: Sweep::from_poses(
+                        &(self.start * *child_pose),
+                        &(self.end * *child_pose),
+                        child_pose.inverse_transform_point(self.local_com),
+                    ),
+                    local_centroid: child_shape.mass_properties(1.0).local_com,
+                    min_extent: child_shape.ccd_thickness(),
+                })
+            })
+            .collect()
     }
 }
 
@@ -314,14 +361,15 @@ pub(super) struct BodyContinuousResult {
 }
 
 /// Casts the fast collider against one target and returns the accepted impact fraction.
-/// Solid pairs stop only at strictly >0 fractions (on initial overlap, 2D retries with a core
-/// ball while 3D advances); pseudo pairs (sensors, mismatched groups) report any genuine impact.
+/// Solid pairs stop only at strictly >0 fractions (on initial overlap, 2D and half-spaces retry
+/// with a core ball while 3D advances); pseudo pairs (sensors, mismatched groups) report any genuine impact.
 #[allow(clippy::too_many_arguments)]
 fn cast_collider_pair(
     dispatcher: &dyn QueryDispatcher,
     fast: &FastColliderInfo,
     co2: &Collider,
     rb2: Option<&RigidBody>,
+    swept_aabb: &Aabb,
     max_fraction: Real,
     dt: Real,
     linear_slop: Real,
@@ -329,29 +377,42 @@ fn cast_collider_pair(
 ) -> Option<Real> {
     let target_pose = target_collider_pose(co2, rb2);
 
-    let sub_shapes: &[FastSubShape] = match &fast.kind {
-        FastShapeKind::Convex(sub) => core::slice::from_ref(sub),
-        FastShapeKind::Compound(children) => children,
-        FastShapeKind::Nonlinear => {
-            return fallback_nonlinear_fraction(
-                dispatcher,
-                fast,
-                co2,
-                &target_pose,
-                max_fraction,
-                dt,
-                is_pseudo,
-            );
-        }
-    };
-
     let shape2 = co2.shape.as_ref();
     let target = match ToiProxy::from_shape(shape2) {
         Some(proxy) => TargetKind::Proxy(proxy),
         None if is_composite_shape(shape2) => TargetKind::Composite,
-        // Targets with neither a point-cloud proxy nor a supported composite sweep
-        // (cylinders, cones, voxels, custom shapes): one whole-collider nonlinear cast.
         None => {
+            return match shape2.as_typed_shape() {
+                TypedShape::HalfSpace(half_space) if fast.is_made_of_convex_pieces() => {
+                    cast_against_half_space(
+                        fast,
+                        swept_aabb,
+                        half_space,
+                        &target_pose,
+                        max_fraction,
+                        linear_slop,
+                        is_pseudo,
+                    )
+                }
+                // Targets with neither a point-cloud proxy nor a supported composite sweep
+                // (cylinders, cones, voxels, custom shapes): one whole-collider nonlinear cast.
+                _ => fallback_nonlinear_fraction(
+                    dispatcher,
+                    fast,
+                    co2,
+                    &target_pose,
+                    max_fraction,
+                    dt,
+                    is_pseudo,
+                ),
+            };
+        }
+    };
+
+    let sub_shapes: &[FastSubShape] = match &fast.kind {
+        FastShapeKind::Convex(sub) => core::slice::from_ref(sub),
+        FastShapeKind::Compound(children) => children.get_or_init(|| fast.compound_children()),
+        FastShapeKind::Nonlinear => {
             return fallback_nonlinear_fraction(
                 dispatcher,
                 fast,
@@ -378,6 +439,88 @@ fn cast_collider_pair(
             max_fraction,
             linear_slop,
             is_pseudo,
+            cfg!(feature = "dim2"),
+        ) {
+            best = Some(fraction);
+            max_fraction = fraction;
+        }
+    }
+    best
+}
+
+/// Casts the fast collider against a half-space (see [`cast_collider_pair`]).
+///
+/// Within the reach of the fast collider, the half-space is the same as a large enough cuboid. That
+/// is what the pieces are cast against, so that they stop like at any other target.
+fn cast_against_half_space(
+    fast: &FastColliderInfo,
+    swept_aabb: &Aabb,
+    half_space: &HalfSpace,
+    pose: &Pose,
+    max_fraction: Real,
+    linear_slop: Real,
+    is_pseudo: bool,
+) -> Option<Real> {
+    if is_pseudo {
+        // Unlike a thin sensor, a half-space can't be flown through: unless it turns back within the
+        // step, a body that enters it is still in it at the end, where the narrow phase detects it.
+        return None;
+    }
+
+    // The AABB of a half-space covers the whole world, so its surface wasn't checked yet. The
+    // sweeps stop at most `1.25 * linear_slop` away from it.
+    let margin = 2.0 * linear_slop;
+    let normal = pose.transform_vector(half_space.normal);
+    let center = swept_aabb.center();
+    let half_extents = swept_aabb.half_extents();
+    let height = normal.dot(center - pose.translation);
+    if height - normal.abs().dot(half_extents) > margin {
+        return None;
+    }
+
+    let half_extent = half_extents.length() + height.abs() + linear_slop;
+    let cuboid = Cuboid::new(Vector::splat(half_extent));
+    // Any axis of the cuboid can become the normal. The one that is the furthest from it stays clear
+    // of the case where `from_rotation_arc` takes two almost parallel vectors for the same.
+    let axis = Vector::AXES[normal.abs().min_position()];
+    let cuboid_pose = Pose::from_parts(
+        center - normal * (height + half_extent),
+        Rotation::from_rotation_arc(axis, normal),
+    );
+
+    let support_points;
+    let sub_shapes = match &fast.kind {
+        FastShapeKind::Convex(sub) => core::slice::from_ref(sub),
+        FastShapeKind::Compound(children) => children.get_or_init(|| fast.compound_children()),
+        FastShapeKind::Nonlinear => {
+            support_points = fast.support_points(-normal)?;
+            core::slice::from_ref(&support_points)
+        }
+    };
+
+    let target = TargetKind::Proxy(ToiProxy::from_shape(&cuboid)?);
+    let mut best = None;
+    let mut max_fraction = max_fraction;
+    for sub in sub_shapes {
+        // A piece that is above the surface at the end isn't stopped by it. The time of impact
+        // would say the same, but only after a distance query, and a large compound that is close
+        // to the ground can have thousands of such pieces.
+        let end = sub.sweep.transform_at(max_fraction);
+        let lowest = sub.proxy.support(end.inverse_transform_vector(-normal));
+        let lowest = end.transform_point(sub.proxy.points()[lowest as usize]);
+        if normal.dot(lowest - pose.translation) - sub.proxy.radius > margin {
+            continue;
+        }
+
+        if let Some(fraction) = cast_sub_shape(
+            sub,
+            &target,
+            &cuboid,
+            &cuboid_pose,
+            max_fraction,
+            linear_slop,
+            is_pseudo,
+            true,
         ) {
             best = Some(fraction);
             max_fraction = fraction;
@@ -388,6 +531,7 @@ fn cast_collider_pair(
 
 /// Casts one convex piece of the fast collider against the target collider's shape and
 /// returns the accepted impact fraction (see [`cast_collider_pair`]), or `None`.
+#[allow(clippy::too_many_arguments)]
 fn cast_sub_shape(
     sub: &FastSubShape,
     target: &TargetKind,
@@ -396,6 +540,7 @@ fn cast_sub_shape(
     max_fraction: Real,
     linear_slop: Real,
     is_pseudo: bool,
+    retry_with_core: bool,
 ) -> Option<Real> {
     let output = match target {
         TargetKind::Proxy(target_proxy) => {
@@ -453,8 +598,7 @@ fn cast_sub_shape(
         return Some(output.fraction);
     }
 
-    #[cfg(feature = "dim2")]
-    if output.fraction == 0.0 {
+    if retry_with_core && output.fraction == 0.0 {
         // Fallback to the TOI of a small core circle around the fast shape centroid,
         // so a body already touching a surface isn't pinned at fraction 0.
         if let TargetKind::Proxy(target_proxy) = target {
@@ -611,6 +755,7 @@ pub(super) fn sweep_fast_body(
                 &fast,
                 co2,
                 rb2,
+                &swept_aabb,
                 fraction,
                 dt,
                 linear_slop,
