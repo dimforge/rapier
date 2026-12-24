@@ -10,6 +10,7 @@ use crate::parry::bounding_volume::Aabb;
 use crate::parry::bounding_volume::BoundingVolume;
 use crate::parry::partitioning::Bvh;
 use crate::pipeline::{ActiveHooks, PairFilterContext, PhysicsHooks};
+use core::cell::OnceCell;
 #[cfg(feature = "dim2")]
 use parry::query::sweep_toi::CORE_FRACTION;
 use parry::query::sweep_toi::{
@@ -217,8 +218,9 @@ enum FastShapeKind<'a> {
     /// A single convex point-cloud shape: the exact proxy sweep.
     Convex(FastSubShape<'a>),
     /// A compound: each point-cloud child sweeps independently, each running its own TOI.
-    /// Children without a point-cloud proxy are skipped.
-    Compound(Vec<FastSubShape<'a>>),
+    /// Children without a point-cloud proxy are skipped. Built by the first target that is cast
+    /// child by child: whole-collider casts (e.g. against a half-space) never need them.
+    Compound(OnceCell<Vec<FastSubShape<'a>>>),
     /// Cylinders, cones, half-spaces, custom shapes: nonlinear shape-cast fallback.
     Nonlinear,
 }
@@ -228,6 +230,9 @@ struct FastColliderInfo<'a> {
     collider: &'a Collider,
     body: &'a RigidBody,
     kind: FastShapeKind<'a>,
+    start: Pose,
+    end: Pose,
+    local_com: Vector,
 }
 
 impl<'a> FastColliderInfo<'a> {
@@ -254,27 +259,14 @@ impl<'a> FastColliderInfo<'a> {
                 min_extent: shape.ccd_thickness(),
             })
         } else if let TypedShape::Compound(compound) = shape.as_typed_shape() {
-            let children: Vec<_> = compound
+            let any_swept = compound
                 .shapes()
                 .iter()
-                .filter_map(|(child_pose, child_shape)| {
-                    let proxy = ToiProxy::from_shape(child_shape.as_ref())?;
-                    Some(FastSubShape {
-                        proxy,
-                        sweep: Sweep::from_poses(
-                            &(*start * *child_pose),
-                            &(*end * *child_pose),
-                            child_pose.inverse_transform_point(local_com),
-                        ),
-                        local_centroid: child_shape.mass_properties(1.0).local_com,
-                        min_extent: child_shape.ccd_thickness(),
-                    })
-                })
-                .collect();
-            if children.is_empty() {
+                .any(|(_, child)| ToiProxy::from_shape(child.as_ref()).is_some());
+            if !any_swept {
                 return None;
             }
-            FastShapeKind::Compound(children)
+            FastShapeKind::Compound(OnceCell::new())
         } else {
             FastShapeKind::Nonlinear
         };
@@ -283,7 +275,34 @@ impl<'a> FastColliderInfo<'a> {
             collider,
             body,
             kind,
+            start: *start,
+            end: *end,
+            local_com,
         })
+    }
+
+    /// The sweepable children of a compound, each with its own sweep.
+    fn compound_children(&self) -> Vec<FastSubShape<'a>> {
+        let TypedShape::Compound(compound) = self.collider.shape.as_typed_shape() else {
+            return Vec::new();
+        };
+        compound
+            .shapes()
+            .iter()
+            .filter_map(|(child_pose, child_shape)| {
+                let proxy = ToiProxy::from_shape(child_shape.as_ref())?;
+                Some(FastSubShape {
+                    proxy,
+                    sweep: Sweep::from_poses(
+                        &(self.start * *child_pose),
+                        &(self.end * *child_pose),
+                        child_pose.inverse_transform_point(self.local_com),
+                    ),
+                    local_centroid: child_shape.mass_properties(1.0).local_com,
+                    min_extent: child_shape.ccd_thickness(),
+                })
+            })
+            .collect()
     }
 }
 
@@ -329,10 +348,13 @@ fn cast_collider_pair(
 ) -> Option<Real> {
     let target_pose = target_collider_pose(co2, rb2);
 
-    let sub_shapes: &[FastSubShape] = match &fast.kind {
-        FastShapeKind::Convex(sub) => core::slice::from_ref(sub),
-        FastShapeKind::Compound(children) => children,
-        FastShapeKind::Nonlinear => {
+    let shape2 = co2.shape.as_ref();
+    let target = match ToiProxy::from_shape(shape2) {
+        Some(proxy) => TargetKind::Proxy(proxy),
+        None if is_composite_shape(shape2) => TargetKind::Composite,
+        // Targets with neither a point-cloud proxy nor a supported composite sweep
+        // (cylinders, cones, voxels, custom shapes): one whole-collider nonlinear cast.
+        None => {
             return fallback_nonlinear_fraction(
                 dispatcher,
                 fast,
@@ -345,13 +367,10 @@ fn cast_collider_pair(
         }
     };
 
-    let shape2 = co2.shape.as_ref();
-    let target = match ToiProxy::from_shape(shape2) {
-        Some(proxy) => TargetKind::Proxy(proxy),
-        None if is_composite_shape(shape2) => TargetKind::Composite,
-        // Targets with neither a point-cloud proxy nor a supported composite sweep
-        // (cylinders, cones, voxels, custom shapes): one whole-collider nonlinear cast.
-        None => {
+    let sub_shapes: &[FastSubShape] = match &fast.kind {
+        FastShapeKind::Convex(sub) => core::slice::from_ref(sub),
+        FastShapeKind::Compound(children) => children.get_or_init(|| fast.compound_children()),
+        FastShapeKind::Nonlinear => {
             return fallback_nonlinear_fraction(
                 dispatcher,
                 fast,

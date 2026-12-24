@@ -1,3 +1,11 @@
+## Unreleased
+
+### Modified
+
+- Continuous collision detection only prepares the children of a fast compound when a target is
+  cast child by child. Faster steps for fast bodies with large compounds above a half-space;
+  results unchanged.
+
 ## v0.36.1 (4 October 2026)
 
 ### Added
