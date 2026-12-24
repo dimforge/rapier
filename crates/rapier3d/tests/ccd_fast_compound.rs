@@ -1,7 +1,7 @@
 //! A fast body with one large compound collider, above a half-space ground.
 //!
-//! The half-space is a candidate target of every sweep, but it is cast against the compound as a
-//! whole. Only targets such as cuboids are cast against each child.
+//! The half-space is a candidate target of every sweep. The children of the compound are only
+//! prepared when its surface, or another target, is within reach.
 
 use rapier3d::prelude::*;
 use std::time::Instant;
@@ -37,21 +37,22 @@ fn glider(n: usize, speed: Real) -> (PhysicsWorld, RigidBodyHandle) {
     (world, body)
 }
 
-/// Both kinds of target in one sweep: the half-space (whole compound) and a thin wall (child by
-/// child), which has to stop the body.
+/// Two targets in one sweep: the half-space, which is out of reach, and a thin wall, which has to
+/// stop the body.
 #[test]
 fn fast_compound_above_half_space_is_stopped_by_thin_wall() {
     let (mut world, body) = glider(2, 100.0);
-    // The front of the compound starts at x = 0.3 and moves 1.67 m per step.
+    // The compound reaches from x = -0.05 to 0.3 and moves 1.67 m per step: from [3.28, 3.63] to
+    // [4.95, 5.3] in the third one. Without the sweep it would never overlap the wall.
     world.insert_collider(
-        ColliderBuilder::cuboid(0.02, 50.0, 50.0).translation(Vector::new(5.0, 0.0, 0.0)),
+        ColliderBuilder::cuboid(0.02, 50.0, 50.0).translation(Vector::new(4.2, 0.0, 0.0)),
         None,
     );
     for _ in 0..30 {
         world.step();
     }
     let x = world.bodies[body].translation().x;
-    assert!(x < 5.0, "the compound tunnelled through the wall: x = {x}");
+    assert!(x < 4.2, "the compound tunnelled through the wall: x = {x}");
 }
 
 /// Prints the step time and the bits of the final position, to compare two builds.
