@@ -3,6 +3,16 @@ import {ColliderHandle} from "./collider";
 import {RigidBodySet} from "../dynamics";
 import {Vector, VectorOps, scratchBuffer} from "../math";
 
+/** One contact slot reported by the solver for two soft surfaces. */
+export interface SoftContactImpulse {
+    /** World-space normal from the first requested collider to the second. */
+    normal: Vector;
+    /** Normal impulse along the contact normal. May be zero for an inactive slot. */
+    impulse: number;
+    /** World-space friction impulse as recorded by the solver. */
+    tangentImpulse: Vector;
+}
+
 /**
  * The narrow-phase used for precise collision-detection.
  *
@@ -54,6 +64,7 @@ export class NarrowPhase {
 
     /**
      * Iterates through all the contact manifolds between the given pair of colliders.
+     * For two soft surfaces, use `softContactImpulses` instead.
      *
      * @param collider1 - The first collider involved in the contact.
      * @param collider2 - The second collider involved in the contact.
@@ -89,6 +100,32 @@ export class NarrowPhase {
             }
             rawPair.free();
         }
+    }
+
+    /** Copies the last step's contact impulses for a pair of soft surfaces. */
+    public softContactImpulses(
+        collider1: ColliderHandle,
+        collider2: ColliderHandle,
+    ): SoftContactImpulse[] {
+        const data = this.raw.soft_contact_impulses(collider1, collider2);
+        if (!data) return [];
+
+        let i = 0;
+        // #if DIM2
+        const vector = () => VectorOps.new(data[i++], data[i++]);
+        // #endif
+        // #if DIM3
+        const vector = () => VectorOps.new(data[i++], data[i++], data[i++]);
+        // #endif
+        const contacts: SoftContactImpulse[] = [];
+        while (i < data.length) {
+            contacts.push({
+                normal: vector(),
+                impulse: data[i++],
+                tangentImpulse: vector(),
+            });
+        }
+        return contacts;
     }
 
     /**

@@ -28,6 +28,7 @@ import {
     RayColliderIntersection,
     RayColliderHit,
     Shape,
+    SoftContactImpulse,
     ColliderShapeCastHit,
     TempContactManifold,
 } from "../geometry";
@@ -1307,6 +1308,7 @@ export class World {
 
     /**
      * Iterates through all the contact manifolds between the given pair of colliders.
+     * For two soft surfaces, use `softContactImpulses` instead.
      *
      * @param collider1 - The first collider involved in the contact.
      * @param collider2 - The second collider involved in the contact.
@@ -1324,6 +1326,22 @@ export class World {
             collider2.handle,
             this.bodies,
             f,
+        );
+    }
+
+    /**
+     * A snapshot of the last step's contact impulses between two soft surfaces.
+     * Normals point from `collider1` to `collider2`. The result is empty if there
+     * are no contact slots or either collider is rigid (see `contactPair`).
+     * Reading these impulses does not require contact force events to be enabled.
+     */
+    public softContactImpulses(
+        collider1: Collider,
+        collider2: Collider,
+    ): SoftContactImpulse[] {
+        return this.narrowPhase.softContactImpulses(
+            collider1.handle,
+            collider2.handle,
         );
     }
 

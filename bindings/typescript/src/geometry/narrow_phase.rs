@@ -36,6 +36,25 @@ impl RawNarrowPhase {
             .map(|p| RawContactPair(p as *const ContactPair))
     }
 
+    // Copy all slots in one pass so JS never holds a pointer into the contact graph.
+    pub fn soft_contact_impulses(
+        &self,
+        handle1: FlatHandle,
+        handle2: FlatHandle,
+    ) -> Option<Vec<Real>> {
+        let first = utils::collider_handle(handle1);
+        let pair = self
+            .0
+            .contact_pair(first, utils::collider_handle(handle2))?;
+        let mut result = Vec::new();
+        for contact in pair.soft()?.impulses(first) {
+            result.extend(contact.normal.to_array());
+            result.push(contact.impulse);
+            result.extend(contact.tangent_impulse.to_array());
+        }
+        Some(result)
+    }
+
     pub fn intersection_pairs_with(&self, handle1: FlatHandle, f: js_sys::Function) {
         let this = JsValue::null();
         let handle1 = utils::collider_handle(handle1);
