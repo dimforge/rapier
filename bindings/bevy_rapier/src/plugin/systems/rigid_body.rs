@@ -562,18 +562,14 @@ pub fn writeback_rigid_bodies(
                     // We need to compute the new local transform such that:
                     // curr_parent_global_transform * new_transform = interpolated_pos
                     // new_transform = curr_parent_global_transform.inverse() * interpolated_pos
-                    let (inverse_parent_scale, inverse_parent_rotation, inverse_parent_translation) =
-                        parent_global_transform
-                            .affine()
-                            .inverse()
-                            .to_scale_rotation_translation();
+                    let inverse_parent = parent_global_transform.affine().inverse();
+                    let (_, inverse_parent_rotation, _) =
+                        inverse_parent.to_scale_rotation_translation();
                     let new_rotation = inverse_parent_rotation * interpolated_pos.rotation;
 
                     #[allow(unused_mut)] // mut is needed in 2D but not in 3D.
-                    let mut new_translation = inverse_parent_rotation
-                        * inverse_parent_scale
-                        * interpolated_pos.translation
-                        + inverse_parent_translation;
+                    let mut new_translation =
+                        inverse_parent.transform_point3(interpolated_pos.translation);
 
                     // In 2D, preserve the transform `z` component that may have been set by the user
                     #[cfg(feature = "dim2")]
@@ -997,6 +993,42 @@ mod tests {
         with_body(&mut app, entity, |_, rb| {
             assert_eq!(rb.gravity_scale(), 3.0)
         });
+    }
+
+    #[test]
+    fn writeback_keeps_the_pose_of_a_child_of_a_rotated_parent() {
+        for rigid_body in [
+            RigidBody::Fixed,
+            RigidBody::KinematicPositionBased,
+            RigidBody::Dynamic,
+        ] {
+            for parent_scale in [Vec3::ONE, Vec3::splat(2.0), Vec3::new(2.0, 3.0, 1.0)] {
+                let mut app = test_app();
+                let child_transform = Transform::from_xyz(3.0, 1.0, 0.0);
+                let child = app
+                    .world_mut()
+                    .spawn((child_transform, rigid_body, GravityScale(0.0)))
+                    .id();
+                app.world_mut()
+                    .spawn(Transform {
+                        translation: Vec3::new(-20.0, 30.0, 0.0),
+                        // NOTE: Z is the only rotation axis available in 2D.
+                        rotation: Quat::from_rotation_z(1.7),
+                        scale: parent_scale,
+                    })
+                    .add_child(child);
+
+                for _ in 0..3 {
+                    app.update();
+                }
+
+                let written_back = app.world().get::<Transform>(child).unwrap().translation;
+                assert!(
+                    written_back.abs_diff_eq(child_transform.translation, 1.0e-4),
+                    "{rigid_body:?}, parent scale {parent_scale}: {written_back}"
+                );
+            }
+        }
     }
 
     #[test]
