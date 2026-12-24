@@ -90,6 +90,7 @@ pub(super) fn process_pair(
     let pair = &mut edge.weight;
     let co1 = &colliders[pair.collider1];
     let co2 = &colliders[pair.collider2];
+    let soft_surface_pair = co1.is_deformable_collider() || co2.is_deformable_collider();
 
     let body_awake = |co: &crate::geometry::Collider| {
         co.parent.as_ref().is_some_and(|p| {
@@ -194,9 +195,6 @@ pub(super) fn process_pair(
         let rb_type1 = rb1.map(|rb| rb.body_type).unwrap_or(RigidBodyType::Fixed);
         let rb_type2 = rb2.map(|rb| rb.body_type).unwrap_or(RigidBodyType::Fixed);
 
-        #[cfg(feature = "dim3")]
-        let soft_surface_pair =
-            co1.deformable_mesh_ref.is_some() || co2.deformable_mesh_ref.is_some();
         let two_soft_surfaces =
             co1.deformable_mesh_ref.is_some() && co2.deformable_mesh_ref.is_some();
 
@@ -311,7 +309,7 @@ pub(super) fn process_pair(
         // Contacts with a soft body (its surface) are solved by the
         // soft-body solver (as constraints over the touched particles), never by the rigid contact
         // solver. Events still fire.
-        if co1.is_deformable_collider() || co2.is_deformable_collider() {
+        if soft_surface_pair {
             solver_flags.remove(SolverFlags::COMPUTE_RIGID_IMPULSES);
         }
 
@@ -771,6 +769,12 @@ pub(super) fn process_pair(
         let old_hint = unsafe { *hints_ptr.0.add(edge_id as usize) };
         unsafe {
             *hints_ptr.0.add(edge_id as usize) = new_hint;
+        }
+
+        // A filter can skip the first update of a soft pair. Its awake bit alone
+        // determines force-event eligibility, so reconcile even without a manifold.
+        if outcome == OUTCOME_SKIPPED && soft_surface_pair && old_hint != new_hint {
+            return OUTCOME_FULL;
         }
 
         // Event-driven graph maintenance: reconcile only when bucket
