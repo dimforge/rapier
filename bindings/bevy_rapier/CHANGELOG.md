@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Fix the `Transform` written back to a rigid body whose parent is rotated
+  ([#1118](https://github.com/dimforge/rapier/issues/1118)).
+
 ## v0.37.0 (10 October 2026)
 
 bevy_rapier now lives in the [rapier repository](https://github.com/dimforge/rapier) and is built
