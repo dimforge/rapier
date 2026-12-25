@@ -1242,6 +1242,258 @@ export class Collider {
         return result;
     }
 
+    // #if DIM2
+    /**
+     * Computes the time of impact between this collider and a shape undergoing linear and angular rigid motion.
+     *
+     * In the returned hit, `witness1` and `normal1` lie on this collider and are expressed in its
+     * local-space, while `witness2` and `normal2` lie on `shape2` and are expressed in its local-space.
+     */
+    public castShapeNonlinear(
+        collider1LocalCenter: Vector,
+        collider1Linvel: Vector,
+        collider1Angvel: number,
+        shape2: Shape,
+        shape2Pos: Vector,
+        shape2Rot: Rotation,
+        shape2LocalCenter: Vector,
+        shape2Linvel: Vector,
+        shape2Angvel: number,
+        startTime: number,
+        maxToi: number,
+        stopAtPenetration: boolean,
+        target?: ShapeCastHit,
+    ): ShapeCastHit | null {
+        let rawCenter1 = VectorOps.intoRaw(collider1LocalCenter);
+        let rawVel1 = VectorOps.intoRaw(collider1Linvel);
+        let rawShape2Pos = VectorOps.intoRaw(shape2Pos);
+        let rawShape2Rot = RotationOps.intoRaw(shape2Rot);
+        let rawCenter2 = VectorOps.intoRaw(shape2LocalCenter);
+        let rawShape2Vel = VectorOps.intoRaw(shape2Linvel);
+        let rawShape2 = shape2.intoRaw();
+
+        const rawShapeCastHit = this.colliderSet.raw.coCastShapeNonlinear(
+            this.handle,
+            rawCenter1,
+            rawVel1,
+            collider1Angvel,
+            rawShape2,
+            rawShape2Pos,
+            rawShape2Rot,
+            rawCenter2,
+            rawShape2Vel,
+            shape2Angvel,
+            startTime,
+            maxToi,
+            stopAtPenetration,
+        );
+
+        let result = null;
+        if (rawShapeCastHit) {
+            rawShapeCastHit.getComponents(scratchBuffer);
+            result = ShapeCastHit.fromBuffer(null, scratchBuffer, target);
+            rawShapeCastHit.free();
+        }
+
+        rawCenter1.free();
+        rawVel1.free();
+        rawShape2Pos.free();
+        rawShape2Rot.free();
+        rawCenter2.free();
+        rawShape2Vel.free();
+        rawShape2.free();
+
+        return result;
+    }
+
+    /**
+     * Computes the time of impact between this collider and another collider undergoing linear and angular rigid motion.
+     *
+     * In the returned hit, `collider` is `collider2`; `witness1` and `normal1` lie on this collider
+     * and are expressed in its local-space, while `witness2` and `normal2` lie on `collider2` and
+     * are expressed in its local-space.
+     */
+    public castColliderNonlinear(
+        collider1LocalCenter: Vector,
+        collider1Linvel: Vector,
+        collider1Angvel: number,
+        collider2: Collider,
+        collider2LocalCenter: Vector,
+        collider2Linvel: Vector,
+        collider2Angvel: number,
+        startTime: number,
+        maxToi: number,
+        stopAtPenetration: boolean,
+        target?: ColliderShapeCastHit,
+    ): ColliderShapeCastHit | null {
+        const rawColliderShapeCastHit =
+            this.colliderSet.raw.coCastColliderNonlinear(
+                this.handle,
+                collider1LocalCenter.x,
+                collider1LocalCenter.y,
+                collider1Linvel.x,
+                collider1Linvel.y,
+                collider1Angvel,
+                collider2.handle,
+                collider2LocalCenter.x,
+                collider2LocalCenter.y,
+                collider2Linvel.x,
+                collider2Linvel.y,
+                collider2Angvel,
+                startTime,
+                maxToi,
+                stopAtPenetration,
+            );
+
+        let result = null;
+        if (rawColliderShapeCastHit) {
+            const colliderHandle: number =
+                rawColliderShapeCastHit.colliderHandle();
+            rawColliderShapeCastHit.getComponents(scratchBuffer);
+            result = ColliderShapeCastHit.fromBuffer(
+                this.colliderSet.get(colliderHandle),
+                scratchBuffer,
+                target,
+            );
+            rawColliderShapeCastHit.free();
+        }
+
+        return result;
+    }
+    // #endif
+
+    // #if DIM3
+    /**
+     * Computes the time of impact between this collider and a shape undergoing linear and angular rigid motion.
+     *
+     * In the returned hit, `witness1` and `normal1` lie on this collider and are expressed in its
+     * local-space, while `witness2` and `normal2` lie on `shape2` and are expressed in its local-space.
+     */
+    public castShapeNonlinear(
+        collider1LocalCenter: Vector,
+        collider1Linvel: Vector,
+        collider1Angvel: Vector,
+        shape2: Shape,
+        shape2Pos: Vector,
+        shape2Rot: Rotation,
+        shape2LocalCenter: Vector,
+        shape2Linvel: Vector,
+        shape2Angvel: Vector,
+        startTime: number,
+        maxToi: number,
+        stopAtPenetration: boolean,
+        target?: ShapeCastHit,
+    ): ShapeCastHit | null {
+        let rawCenter1 = VectorOps.intoRaw(collider1LocalCenter);
+        let rawVel1 = VectorOps.intoRaw(collider1Linvel);
+        let rawAngvel1 = VectorOps.intoRaw(collider1Angvel);
+        let rawShape2Pos = VectorOps.intoRaw(shape2Pos);
+        let rawShape2Rot = RotationOps.intoRaw(shape2Rot);
+        let rawCenter2 = VectorOps.intoRaw(shape2LocalCenter);
+        let rawShape2Vel = VectorOps.intoRaw(shape2Linvel);
+        let rawAngvel2 = VectorOps.intoRaw(shape2Angvel);
+        let rawShape2 = shape2.intoRaw();
+
+        const rawShapeCastHit = this.colliderSet.raw.coCastShapeNonlinear(
+            this.handle,
+            rawCenter1,
+            rawVel1,
+            rawAngvel1,
+            rawShape2,
+            rawShape2Pos,
+            rawShape2Rot,
+            rawCenter2,
+            rawShape2Vel,
+            rawAngvel2,
+            startTime,
+            maxToi,
+            stopAtPenetration,
+        );
+
+        let result = null;
+        if (rawShapeCastHit) {
+            rawShapeCastHit.getComponents(scratchBuffer);
+            result = ShapeCastHit.fromBuffer(null, scratchBuffer, target);
+            rawShapeCastHit.free();
+        }
+
+        rawCenter1.free();
+        rawVel1.free();
+        rawAngvel1.free();
+        rawShape2Pos.free();
+        rawShape2Rot.free();
+        rawCenter2.free();
+        rawShape2Vel.free();
+        rawAngvel2.free();
+        rawShape2.free();
+
+        return result;
+    }
+
+    /**
+     * Computes the time of impact between this collider and another collider undergoing linear and angular rigid motion.
+     *
+     * In the returned hit, `collider` is `collider2`; `witness1` and `normal1` lie on this collider
+     * and are expressed in its local-space, while `witness2` and `normal2` lie on `collider2` and
+     * are expressed in its local-space.
+     */
+    public castColliderNonlinear(
+        collider1LocalCenter: Vector,
+        collider1Linvel: Vector,
+        collider1Angvel: Vector,
+        collider2: Collider,
+        collider2LocalCenter: Vector,
+        collider2Linvel: Vector,
+        collider2Angvel: Vector,
+        startTime: number,
+        maxToi: number,
+        stopAtPenetration: boolean,
+        target?: ColliderShapeCastHit,
+    ): ColliderShapeCastHit | null {
+        const rawColliderShapeCastHit =
+            this.colliderSet.raw.coCastColliderNonlinear(
+                this.handle,
+                collider1LocalCenter.x,
+                collider1LocalCenter.y,
+                collider1LocalCenter.z,
+                collider1Linvel.x,
+                collider1Linvel.y,
+                collider1Linvel.z,
+                collider1Angvel.x,
+                collider1Angvel.y,
+                collider1Angvel.z,
+                collider2.handle,
+                collider2LocalCenter.x,
+                collider2LocalCenter.y,
+                collider2LocalCenter.z,
+                collider2Linvel.x,
+                collider2Linvel.y,
+                collider2Linvel.z,
+                collider2Angvel.x,
+                collider2Angvel.y,
+                collider2Angvel.z,
+                startTime,
+                maxToi,
+                stopAtPenetration,
+            );
+
+        let result = null;
+        if (rawColliderShapeCastHit) {
+            const colliderHandle: number =
+                rawColliderShapeCastHit.colliderHandle();
+            rawColliderShapeCastHit.getComponents(scratchBuffer);
+            result = ColliderShapeCastHit.fromBuffer(
+                this.colliderSet.get(colliderHandle),
+                scratchBuffer,
+                target,
+            );
+            rawColliderShapeCastHit.free();
+        }
+
+        return result;
+    }
+    // #endif
+
     public intersectsShape(
         shape2: Shape,
         shapePos2: Vector,

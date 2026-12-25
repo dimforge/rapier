@@ -3,7 +3,10 @@ use crate::math::{RawRotation, RawVector};
 use rapier::geometry::{Shape, SharedShape, TriMeshFlags};
 use rapier::math::{IVector, Pose, Rotation, Vector, DIM};
 use rapier::parry::query;
-use rapier::parry::query::{Ray, ShapeCastOptions};
+use rapier::parry::query::{
+    DefaultQueryDispatcher, NonlinearRigidMotion, QueryDispatcher, Ray, ShapeCastOptions,
+    ShapeCastStatus,
+};
 use rapier::parry::transformation::vhacd::{VHACDParameters, VHACD};
 #[cfg(feature = "dim3")]
 use rapier::parry::utils::Array2;
@@ -18,6 +21,16 @@ pub trait SharedShapeUtility {
         shapePos2: &Pose,
         shapeVel2: &Vector,
         target_distance: f32,
+        maxToi: f32,
+        stop_at_penetration: bool,
+    ) -> Option<RawShapeCastHit>;
+
+    fn castShapeNonlinear(
+        &self,
+        motion1: &NonlinearRigidMotion,
+        shape2: &dyn Shape,
+        motion2: &NonlinearRigidMotion,
+        start_time: f32,
         maxToi: f32,
         stop_at_penetration: bool,
     ) -> Option<RawShapeCastHit>;
@@ -103,6 +116,27 @@ impl SharedShapeUtility for SharedShape {
         .map(|hit| RawShapeCastHit { hit })
     }
 
+    fn castShapeNonlinear(
+        &self,
+        motion1: &NonlinearRigidMotion,
+        shape2: &dyn Shape,
+        motion2: &NonlinearRigidMotion,
+        start_time: f32,
+        maxToi: f32,
+        stop_at_penetration: bool,
+    ) -> Option<RawShapeCastHit> {
+        cast_shapes_nonlinear_with_contact(
+            motion1,
+            &*self.0,
+            motion2,
+            shape2,
+            start_time,
+            maxToi,
+            stop_at_penetration,
+        )
+        .map(|hit| RawShapeCastHit { hit })
+    }
+
     fn intersectsShape(&self, shapePos1: &Pose, shape2: &dyn Shape, shapePos2: &Pose) -> bool {
         query::intersection_test(shapePos1, &*self.0, shapePos2, shape2)
             .is_ok_and(|hit| hit.intersecting)
@@ -159,6 +193,56 @@ impl SharedShapeUtility for SharedShape {
             .cast_ray_and_get_normal(shapePos, &Ray::new(rayOrig, rayDir), maxToi, solid)
             .map(|inter| RawRayIntersection(inter))
     }
+}
+
+pub(crate) fn populate_local_nonlinear_hit_contact(
+    dispatcher: &dyn QueryDispatcher,
+    pos1: &Pose,
+    g1: &dyn Shape,
+    pos2: &Pose,
+    g2: &dyn Shape,
+    hit: &mut rapier::geometry::ShapeCastHit,
+) {
+    let pos12 = pos1.inv_mul(pos2);
+    if let Ok(Some(contact)) = dispatcher.contact(&pos12, g1, g2, f32::MAX) {
+        hit.witness1 = contact.point1;
+        hit.witness2 = contact.point2;
+        hit.normal1 = contact.normal1;
+        hit.normal2 = contact.normal2;
+    }
+}
+
+pub(crate) fn cast_shapes_nonlinear_with_contact(
+    motion1: &NonlinearRigidMotion,
+    g1: &dyn Shape,
+    motion2: &NonlinearRigidMotion,
+    g2: &dyn Shape,
+    start_time: f32,
+    max_toi: f32,
+    stop_at_penetration: bool,
+) -> Option<rapier::geometry::ShapeCastHit> {
+    let mut hit = DefaultQueryDispatcher
+        .cast_shapes_nonlinear(
+            motion1,
+            g1,
+            motion2,
+            g2,
+            start_time,
+            max_toi,
+            stop_at_penetration,
+        )
+        .ok()??;
+    if stop_at_penetration && hit.status != ShapeCastStatus::Converged {
+        populate_local_nonlinear_hit_contact(
+            &DefaultQueryDispatcher,
+            &motion1.position_at_time(hit.time_of_impact),
+            g1,
+            &motion2.position_at_time(hit.time_of_impact),
+            g2,
+            &mut hit,
+        );
+    }
+    Some(hit)
 }
 
 #[wasm_bindgen]
@@ -1003,6 +1087,86 @@ impl RawShape {
             &pos2,
             &shapeVel2.0,
             target_distance,
+            maxToi,
+            stop_at_penetration,
+        )
+    }
+
+    #[cfg(feature = "dim2")]
+    pub fn castShapeNonlinear(
+        &self,
+        shape1Pos: &RawVector,
+        shape1Rot: &RawRotation,
+        shape1LocalCenter: &RawVector,
+        shape1Linvel: &RawVector,
+        shape1Angvel: f32,
+        shape2: &RawShape,
+        shape2Pos: &RawVector,
+        shape2Rot: &RawRotation,
+        shape2LocalCenter: &RawVector,
+        shape2Linvel: &RawVector,
+        shape2Angvel: f32,
+        start_time: f32,
+        maxToi: f32,
+        stop_at_penetration: bool,
+    ) -> Option<RawShapeCastHit> {
+        let motion1 = NonlinearRigidMotion::new(
+            Pose::from_parts(shape1Pos.0.into(), shape1Rot.0),
+            shape1LocalCenter.0,
+            shape1Linvel.0,
+            shape1Angvel,
+        );
+        let motion2 = NonlinearRigidMotion::new(
+            Pose::from_parts(shape2Pos.0.into(), shape2Rot.0),
+            shape2LocalCenter.0,
+            shape2Linvel.0,
+            shape2Angvel,
+        );
+        self.0.castShapeNonlinear(
+            &motion1,
+            &*shape2.0,
+            &motion2,
+            start_time,
+            maxToi,
+            stop_at_penetration,
+        )
+    }
+
+    #[cfg(feature = "dim3")]
+    pub fn castShapeNonlinear(
+        &self,
+        shape1Pos: &RawVector,
+        shape1Rot: &RawRotation,
+        shape1LocalCenter: &RawVector,
+        shape1Linvel: &RawVector,
+        shape1Angvel: &RawVector,
+        shape2: &RawShape,
+        shape2Pos: &RawVector,
+        shape2Rot: &RawRotation,
+        shape2LocalCenter: &RawVector,
+        shape2Linvel: &RawVector,
+        shape2Angvel: &RawVector,
+        start_time: f32,
+        maxToi: f32,
+        stop_at_penetration: bool,
+    ) -> Option<RawShapeCastHit> {
+        let motion1 = NonlinearRigidMotion::new(
+            Pose::from_parts(shape1Pos.0.into(), shape1Rot.0),
+            shape1LocalCenter.0,
+            shape1Linvel.0,
+            shape1Angvel.0,
+        );
+        let motion2 = NonlinearRigidMotion::new(
+            Pose::from_parts(shape2Pos.0.into(), shape2Rot.0),
+            shape2LocalCenter.0,
+            shape2Linvel.0,
+            shape2Angvel.0,
+        );
+        self.0.castShapeNonlinear(
+            &motion1,
+            &*shape2.0,
+            &motion2,
+            start_time,
             maxToi,
             stop_at_penetration,
         )

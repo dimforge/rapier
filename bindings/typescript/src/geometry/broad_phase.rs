@@ -8,7 +8,7 @@ use crate::utils::{self, FlatHandle};
 use rapier::geometry::DefaultBroadPhase;
 use rapier::geometry::{Aabb, ColliderHandle, Ray};
 use rapier::math::Pose;
-use rapier::parry::query::ShapeCastOptions;
+use rapier::parry::query::{NonlinearRigidMotion, ShapeCastOptions, ShapeCastStatus};
 use rapier::pipeline::{QueryFilter, QueryFilterFlags};
 use rapier::prelude::FeatureId;
 use wasm_bindgen::prelude::*;
@@ -376,6 +376,94 @@ impl RawBroadPhase {
         })
     }
 
+    #[cfg(feature = "dim2")]
+    pub fn castShapeNonlinear(
+        &self,
+        narrow_phase: &RawNarrowPhase,
+        bodies: &RawRigidBodySet,
+        colliders: &RawColliderSet,
+        shapePos: &RawVector,
+        shapeRot: &RawRotation,
+        shapeLocalCenter: &RawVector,
+        shapeLinvel: &RawVector,
+        shapeAngvel: f32,
+        shape: &RawShape,
+        start_time: f32,
+        maxToi: f32,
+        stop_at_penetration: bool,
+        filter_flags: u32,
+        filter_groups: Option<u32>,
+        filter_exclude_collider: Option<FlatHandle>,
+        filter_exclude_rigid_body: Option<FlatHandle>,
+        filter_predicate: &js_sys::Function,
+    ) -> Option<RawColliderShapeCastHit> {
+        let motion = NonlinearRigidMotion::new(
+            Pose::from_parts(shapePos.0.into(), shapeRot.0),
+            shapeLocalCenter.0,
+            shapeLinvel.0,
+            shapeAngvel,
+        );
+        self.do_cast_shape_nonlinear(
+            narrow_phase,
+            bodies,
+            colliders,
+            &motion,
+            shape,
+            start_time,
+            maxToi,
+            stop_at_penetration,
+            filter_flags,
+            filter_groups,
+            filter_exclude_collider,
+            filter_exclude_rigid_body,
+            filter_predicate,
+        )
+    }
+
+    #[cfg(feature = "dim3")]
+    pub fn castShapeNonlinear(
+        &self,
+        narrow_phase: &RawNarrowPhase,
+        bodies: &RawRigidBodySet,
+        colliders: &RawColliderSet,
+        shapePos: &RawVector,
+        shapeRot: &RawRotation,
+        shapeLocalCenter: &RawVector,
+        shapeLinvel: &RawVector,
+        shapeAngvel: &RawVector,
+        shape: &RawShape,
+        start_time: f32,
+        maxToi: f32,
+        stop_at_penetration: bool,
+        filter_flags: u32,
+        filter_groups: Option<u32>,
+        filter_exclude_collider: Option<FlatHandle>,
+        filter_exclude_rigid_body: Option<FlatHandle>,
+        filter_predicate: &js_sys::Function,
+    ) -> Option<RawColliderShapeCastHit> {
+        let motion = NonlinearRigidMotion::new(
+            Pose::from_parts(shapePos.0.into(), shapeRot.0),
+            shapeLocalCenter.0,
+            shapeLinvel.0,
+            shapeAngvel.0,
+        );
+        self.do_cast_shape_nonlinear(
+            narrow_phase,
+            bodies,
+            colliders,
+            &motion,
+            shape,
+            start_time,
+            maxToi,
+            stop_at_penetration,
+            filter_flags,
+            filter_groups,
+            filter_exclude_collider,
+            filter_exclude_rigid_body,
+            filter_predicate,
+        )
+    }
+
     // The callback has type (u32) => boolean
     pub fn intersectionsWithShape(
         &self,
@@ -458,5 +546,64 @@ impl RawBroadPhase {
                 break;
             }
         }
+    }
+}
+
+impl RawBroadPhase {
+    fn do_cast_shape_nonlinear(
+        &self,
+        narrow_phase: &RawNarrowPhase,
+        bodies: &RawRigidBodySet,
+        colliders: &RawColliderSet,
+        motion: &NonlinearRigidMotion,
+        shape: &RawShape,
+        start_time: f32,
+        maxToi: f32,
+        stop_at_penetration: bool,
+        filter_flags: u32,
+        filter_groups: Option<u32>,
+        filter_exclude_collider: Option<FlatHandle>,
+        filter_exclude_rigid_body: Option<FlatHandle>,
+        filter_predicate: &js_sys::Function,
+    ) -> Option<RawColliderShapeCastHit> {
+        utils::with_filter(filter_predicate, |predicate| {
+            let query_filter = QueryFilter {
+                flags: QueryFilterFlags::from_bits(filter_flags)
+                    .unwrap_or(QueryFilterFlags::empty()),
+                groups: filter_groups.map(crate::geometry::unpack_interaction_groups),
+                exclude_collider: filter_exclude_collider.map(crate::utils::collider_handle),
+                exclude_rigid_body: filter_exclude_rigid_body.map(crate::utils::body_handle),
+                predicate,
+            };
+
+            let query_pipeline = self.0.as_query_pipeline(
+                narrow_phase.0.query_dispatcher(),
+                &bodies.0,
+                &colliders.0,
+                query_filter,
+            );
+
+            query_pipeline
+                .cast_shape_nonlinear(motion, &*shape.0, start_time, maxToi, stop_at_penetration)
+                .map(|(handle, mut hit)| {
+                    if stop_at_penetration && hit.status != ShapeCastStatus::Converged {
+                        if let Some(co) = colliders.0.get(handle) {
+                            let pos1 = co.position();
+                            let pos2 = motion.position_at_time(hit.time_of_impact);
+                            crate::geometry::shape::populate_local_nonlinear_hit_contact(
+                                narrow_phase.0.query_dispatcher(),
+                                pos1,
+                                co.shape(),
+                                &pos2,
+                                &*shape.0,
+                                &mut hit,
+                            );
+                            hit.witness1 = *pos1 * hit.witness1;
+                            hit.normal1 = pos1.rotation * hit.normal1;
+                        }
+                    }
+                    RawColliderShapeCastHit { handle, hit }
+                })
+        })
     }
 }

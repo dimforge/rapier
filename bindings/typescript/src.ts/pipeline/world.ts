@@ -1215,6 +1215,98 @@ export class World {
         );
     }
 
+    // #if DIM2
+    /**
+     * Casts a shape undergoing linear and angular rigid motion and retrieves the first collider it hits.
+     *
+     * In the returned hit, `witness1` and `normal1` lie on the hit collider and are expressed in
+     * world-space, while `witness2` and `normal2` lie on the cast shape and are expressed in its
+     * local-space (relative to `shapePos` and `shapeRot`).
+     */
+    public castShapeNonlinear(
+        shapePos: Vector,
+        shapeRot: Rotation,
+        shapeLocalCenter: Vector,
+        shapeLinvel: Vector,
+        shapeAngvel: number,
+        shape: Shape,
+        startTime: number,
+        maxToi: number,
+        stopAtPenetration: boolean,
+        filterFlags?: QueryFilterFlags,
+        filterGroups?: InteractionGroups,
+        filterExcludeCollider?: Collider,
+        filterExcludeRigidBody?: RigidBody,
+        filterPredicate?: (collider: Collider) => boolean,
+    ): ColliderShapeCastHit | null {
+        return this.broadPhase.castShapeNonlinear(
+            this.narrowPhase,
+            this.bodies,
+            this.colliders,
+            shapePos,
+            shapeRot,
+            shapeLocalCenter,
+            shapeLinvel,
+            shapeAngvel,
+            shape,
+            startTime,
+            maxToi,
+            stopAtPenetration,
+            filterFlags,
+            filterGroups,
+            filterExcludeCollider ? filterExcludeCollider.handle : null,
+            filterExcludeRigidBody ? filterExcludeRigidBody.handle : null,
+            this.colliders.castClosure(filterPredicate),
+        );
+    }
+    // #endif
+
+    // #if DIM3
+    /**
+     * Casts a shape undergoing linear and angular rigid motion and retrieves the first collider it hits.
+     *
+     * In the returned hit, `witness1` and `normal1` lie on the hit collider and are expressed in
+     * world-space, while `witness2` and `normal2` lie on the cast shape and are expressed in its
+     * local-space (relative to `shapePos` and `shapeRot`).
+     */
+    public castShapeNonlinear(
+        shapePos: Vector,
+        shapeRot: Rotation,
+        shapeLocalCenter: Vector,
+        shapeLinvel: Vector,
+        shapeAngvel: Vector,
+        shape: Shape,
+        startTime: number,
+        maxToi: number,
+        stopAtPenetration: boolean,
+        filterFlags?: QueryFilterFlags,
+        filterGroups?: InteractionGroups,
+        filterExcludeCollider?: Collider,
+        filterExcludeRigidBody?: RigidBody,
+        filterPredicate?: (collider: Collider) => boolean,
+    ): ColliderShapeCastHit | null {
+        return this.broadPhase.castShapeNonlinear(
+            this.narrowPhase,
+            this.bodies,
+            this.colliders,
+            shapePos,
+            shapeRot,
+            shapeLocalCenter,
+            shapeLinvel,
+            shapeAngvel,
+            shape,
+            startTime,
+            maxToi,
+            stopAtPenetration,
+            filterFlags,
+            filterGroups,
+            filterExcludeCollider ? filterExcludeCollider.handle : null,
+            filterExcludeRigidBody ? filterExcludeRigidBody.handle : null,
+            this.colliders.castClosure(filterPredicate),
+        );
+    }
+    // #endif
+
     /**
      * Retrieve all the colliders intersecting the given shape.
      *

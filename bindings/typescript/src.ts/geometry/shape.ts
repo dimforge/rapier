@@ -525,6 +525,162 @@ export abstract class Shape {
         return result;
     }
 
+    // #if DIM2
+    /**
+     * Computes the time of impact between two shapes undergoing linear and angular rigid motion.
+     *
+     * In the returned hit, `witness1` and `normal1` lie on this shape and are expressed in its
+     * local-space, while `witness2` and `normal2` lie on `shape2` and are expressed in its
+     * local-space.
+     */
+    public castShapeNonlinear(
+        shape1Pos: Vector,
+        shape1Rot: Rotation,
+        shape1LocalCenter: Vector,
+        shape1Linvel: Vector,
+        shape1Angvel: number,
+        shape2: Shape,
+        shape2Pos: Vector,
+        shape2Rot: Rotation,
+        shape2LocalCenter: Vector,
+        shape2Linvel: Vector,
+        shape2Angvel: number,
+        startTime: number,
+        maxToi: number,
+        stopAtPenetration: boolean,
+        target?: ShapeCastHit,
+    ): ShapeCastHit | null {
+        let rawPos1 = VectorOps.intoRaw(shape1Pos);
+        let rawRot1 = RotationOps.intoRaw(shape1Rot);
+        let rawCenter1 = VectorOps.intoRaw(shape1LocalCenter);
+        let rawVel1 = VectorOps.intoRaw(shape1Linvel);
+        let rawPos2 = VectorOps.intoRaw(shape2Pos);
+        let rawRot2 = RotationOps.intoRaw(shape2Rot);
+        let rawCenter2 = VectorOps.intoRaw(shape2LocalCenter);
+        let rawVel2 = VectorOps.intoRaw(shape2Linvel);
+
+        let rawShape1 = this.intoRaw();
+        let rawShape2 = shape2.intoRaw();
+
+        const rawShapeCastHit = rawShape1.castShapeNonlinear(
+            rawPos1,
+            rawRot1,
+            rawCenter1,
+            rawVel1,
+            shape1Angvel,
+            rawShape2,
+            rawPos2,
+            rawRot2,
+            rawCenter2,
+            rawVel2,
+            shape2Angvel,
+            startTime,
+            maxToi,
+            stopAtPenetration,
+        );
+
+        let result = null;
+        if (rawShapeCastHit) {
+            rawShapeCastHit.getComponents(scratchBuffer);
+            result = ShapeCastHit.fromBuffer(null, scratchBuffer, target);
+            rawShapeCastHit.free();
+        }
+
+        rawPos1.free();
+        rawRot1.free();
+        rawCenter1.free();
+        rawVel1.free();
+        rawPos2.free();
+        rawRot2.free();
+        rawCenter2.free();
+        rawVel2.free();
+        rawShape1.free();
+        rawShape2.free();
+
+        return result;
+    }
+    // #endif
+
+    // #if DIM3
+    /**
+     * Computes the time of impact between two shapes undergoing linear and angular rigid motion.
+     *
+     * In the returned hit, `witness1` and `normal1` lie on this shape and are expressed in its
+     * local-space, while `witness2` and `normal2` lie on `shape2` and are expressed in its
+     * local-space.
+     */
+    public castShapeNonlinear(
+        shape1Pos: Vector,
+        shape1Rot: Rotation,
+        shape1LocalCenter: Vector,
+        shape1Linvel: Vector,
+        shape1Angvel: Vector,
+        shape2: Shape,
+        shape2Pos: Vector,
+        shape2Rot: Rotation,
+        shape2LocalCenter: Vector,
+        shape2Linvel: Vector,
+        shape2Angvel: Vector,
+        startTime: number,
+        maxToi: number,
+        stopAtPenetration: boolean,
+        target?: ShapeCastHit,
+    ): ShapeCastHit | null {
+        let rawPos1 = VectorOps.intoRaw(shape1Pos);
+        let rawRot1 = RotationOps.intoRaw(shape1Rot);
+        let rawCenter1 = VectorOps.intoRaw(shape1LocalCenter);
+        let rawVel1 = VectorOps.intoRaw(shape1Linvel);
+        let rawAngvel1 = VectorOps.intoRaw(shape1Angvel);
+        let rawPos2 = VectorOps.intoRaw(shape2Pos);
+        let rawRot2 = RotationOps.intoRaw(shape2Rot);
+        let rawCenter2 = VectorOps.intoRaw(shape2LocalCenter);
+        let rawVel2 = VectorOps.intoRaw(shape2Linvel);
+        let rawAngvel2 = VectorOps.intoRaw(shape2Angvel);
+
+        let rawShape1 = this.intoRaw();
+        let rawShape2 = shape2.intoRaw();
+
+        const rawShapeCastHit = rawShape1.castShapeNonlinear(
+            rawPos1,
+            rawRot1,
+            rawCenter1,
+            rawVel1,
+            rawAngvel1,
+            rawShape2,
+            rawPos2,
+            rawRot2,
+            rawCenter2,
+            rawVel2,
+            rawAngvel2,
+            startTime,
+            maxToi,
+            stopAtPenetration,
+        );
+
+        let result = null;
+        if (rawShapeCastHit) {
+            rawShapeCastHit.getComponents(scratchBuffer);
+            result = ShapeCastHit.fromBuffer(null, scratchBuffer, target);
+            rawShapeCastHit.free();
+        }
+
+        rawPos1.free();
+        rawRot1.free();
+        rawCenter1.free();
+        rawVel1.free();
+        rawAngvel1.free();
+        rawPos2.free();
+        rawRot2.free();
+        rawCenter2.free();
+        rawVel2.free();
+        rawAngvel2.free();
+        rawShape1.free();
+        rawShape2.free();
+
+        return result;
+    }
+    // #endif
+
     /**
      * Tests if this shape intersects another shape.
      *

@@ -987,6 +987,88 @@ impl RawColliderSet {
         })
     }
 
+    #[cfg(feature = "dim2")]
+    pub fn coCastShapeNonlinear(
+        &self,
+        handle: FlatHandle,
+        collider1LocalCenter: &RawVector,
+        collider1Linvel: &RawVector,
+        collider1Angvel: f32,
+        shape2: &RawShape,
+        shape2Pos: &RawVector,
+        shape2Rot: &RawRotation,
+        shape2LocalCenter: &RawVector,
+        shape2Linvel: &RawVector,
+        shape2Angvel: f32,
+        start_time: f32,
+        maxToi: f32,
+        stop_at_penetration: bool,
+    ) -> Option<RawShapeCastHit> {
+        let motion2 = rapier::parry::query::NonlinearRigidMotion::new(
+            Pose::from_parts(shape2Pos.0.into(), shape2Rot.0),
+            shape2LocalCenter.0,
+            shape2Linvel.0,
+            shape2Angvel,
+        );
+        self.map(handle, |co| {
+            let motion1 = rapier::parry::query::NonlinearRigidMotion::new(
+                *co.position(),
+                collider1LocalCenter.0,
+                collider1Linvel.0,
+                collider1Angvel,
+            );
+            co.shared_shape().castShapeNonlinear(
+                &motion1,
+                &*shape2.0,
+                &motion2,
+                start_time,
+                maxToi,
+                stop_at_penetration,
+            )
+        })
+    }
+
+    #[cfg(feature = "dim3")]
+    pub fn coCastShapeNonlinear(
+        &self,
+        handle: FlatHandle,
+        collider1LocalCenter: &RawVector,
+        collider1Linvel: &RawVector,
+        collider1Angvel: &RawVector,
+        shape2: &RawShape,
+        shape2Pos: &RawVector,
+        shape2Rot: &RawRotation,
+        shape2LocalCenter: &RawVector,
+        shape2Linvel: &RawVector,
+        shape2Angvel: &RawVector,
+        start_time: f32,
+        maxToi: f32,
+        stop_at_penetration: bool,
+    ) -> Option<RawShapeCastHit> {
+        let motion2 = rapier::parry::query::NonlinearRigidMotion::new(
+            Pose::from_parts(shape2Pos.0.into(), shape2Rot.0),
+            shape2LocalCenter.0,
+            shape2Linvel.0,
+            shape2Angvel.0,
+        );
+        self.map(handle, |co| {
+            let motion1 = rapier::parry::query::NonlinearRigidMotion::new(
+                *co.position(),
+                collider1LocalCenter.0,
+                collider1Linvel.0,
+                collider1Angvel.0,
+            );
+            co.shared_shape().castShapeNonlinear(
+                &motion1,
+                &*shape2.0,
+                &motion2,
+                start_time,
+                maxToi,
+                stop_at_penetration,
+            )
+        })
+    }
+
     pub fn coCastCollider(
         &self,
         handle: FlatHandle,
@@ -1024,6 +1106,122 @@ impl RawColliderSet {
                     handle: handle2,
                     hit,
                 })
+            })
+        })
+    }
+
+    #[cfg(feature = "dim2")]
+    pub fn coCastColliderNonlinear(
+        &self,
+        handle: FlatHandle,
+        c1CenterX: f32,
+        c1CenterY: f32,
+        c1LinvelX: f32,
+        c1LinvelY: f32,
+        c1Angvel: f32,
+        collider2handle: FlatHandle,
+        c2CenterX: f32,
+        c2CenterY: f32,
+        c2LinvelX: f32,
+        c2LinvelY: f32,
+        c2Angvel: f32,
+        start_time: f32,
+        max_toi: f32,
+        stop_at_penetration: bool,
+    ) -> Option<RawColliderShapeCastHit> {
+        let handle2 = utils::collider_handle(collider2handle);
+        let co2 = self
+            .0
+            .get(handle2)
+            .expect("Invalid Collider reference. It may have been removed from the physics World.");
+
+        self.map(handle, |co| {
+            let motion1 = rapier::parry::query::NonlinearRigidMotion::new(
+                *co.position(),
+                Vector::new(c1CenterX, c1CenterY),
+                Vector::new(c1LinvelX, c1LinvelY),
+                c1Angvel,
+            );
+            let motion2 = rapier::parry::query::NonlinearRigidMotion::new(
+                *co2.position(),
+                Vector::new(c2CenterX, c2CenterY),
+                Vector::new(c2LinvelX, c2LinvelY),
+                c2Angvel,
+            );
+            crate::geometry::shape::cast_shapes_nonlinear_with_contact(
+                &motion1,
+                co.shape(),
+                &motion2,
+                co2.shape(),
+                start_time,
+                max_toi,
+                stop_at_penetration,
+            )
+            .map(|hit| RawColliderShapeCastHit {
+                handle: handle2,
+                hit,
+            })
+        })
+    }
+
+    #[cfg(feature = "dim3")]
+    pub fn coCastColliderNonlinear(
+        &self,
+        handle: FlatHandle,
+        c1CenterX: f32,
+        c1CenterY: f32,
+        c1CenterZ: f32,
+        c1LinvelX: f32,
+        c1LinvelY: f32,
+        c1LinvelZ: f32,
+        c1AngvelX: f32,
+        c1AngvelY: f32,
+        c1AngvelZ: f32,
+        collider2handle: FlatHandle,
+        c2CenterX: f32,
+        c2CenterY: f32,
+        c2CenterZ: f32,
+        c2LinvelX: f32,
+        c2LinvelY: f32,
+        c2LinvelZ: f32,
+        c2AngvelX: f32,
+        c2AngvelY: f32,
+        c2AngvelZ: f32,
+        start_time: f32,
+        max_toi: f32,
+        stop_at_penetration: bool,
+    ) -> Option<RawColliderShapeCastHit> {
+        let handle2 = utils::collider_handle(collider2handle);
+        let co2 = self
+            .0
+            .get(handle2)
+            .expect("Invalid Collider reference. It may have been removed from the physics World.");
+
+        self.map(handle, |co| {
+            let motion1 = rapier::parry::query::NonlinearRigidMotion::new(
+                *co.position(),
+                Vector::new(c1CenterX, c1CenterY, c1CenterZ),
+                Vector::new(c1LinvelX, c1LinvelY, c1LinvelZ),
+                Vector::new(c1AngvelX, c1AngvelY, c1AngvelZ),
+            );
+            let motion2 = rapier::parry::query::NonlinearRigidMotion::new(
+                *co2.position(),
+                Vector::new(c2CenterX, c2CenterY, c2CenterZ),
+                Vector::new(c2LinvelX, c2LinvelY, c2LinvelZ),
+                Vector::new(c2AngvelX, c2AngvelY, c2AngvelZ),
+            );
+            crate::geometry::shape::cast_shapes_nonlinear_with_contact(
+                &motion1,
+                co.shape(),
+                &motion2,
+                co2.shape(),
+                start_time,
+                max_toi,
+                stop_at_penetration,
+            )
+            .map(|hit| RawColliderShapeCastHit {
+                handle: handle2,
+                hit,
             })
         })
     }
