@@ -149,26 +149,44 @@ impl RawPhysicsPipeline {
             eventQueue.clear();
         }
 
-        let hooks = RawPhysicsHooks {
-            this: hookObject,
-            filter_contact_pair: hookFilterContactPair,
-            filter_intersection_pair: hookFilterIntersectionPair,
-        };
+        if hookObject.is_null() || hookObject.is_undefined() {
+            self.0.step(
+                gravity.0,
+                &integrationParameters.0,
+                &mut islands.0,
+                &mut broadPhase.0,
+                &mut narrowPhase.0,
+                &mut bodies.0,
+                &mut colliders.0,
+                &mut joints.0,
+                &mut articulations.0,
+                &mut softBodies.0,
+                &mut ccd_solver.0,
+                &(),
+                &eventQueue.collector,
+            );
+        } else {
+            let hooks = RawPhysicsHooks {
+                this: hookObject,
+                filter_contact_pair: hookFilterContactPair,
+                filter_intersection_pair: hookFilterIntersectionPair,
+            };
 
-        self.0.step(
-            gravity.0,
-            &integrationParameters.0,
-            &mut islands.0,
-            &mut broadPhase.0,
-            &mut narrowPhase.0,
-            &mut bodies.0,
-            &mut colliders.0,
-            &mut joints.0,
-            &mut articulations.0,
-            &mut softBodies.0,
-            &mut ccd_solver.0,
-            &hooks,
-            &eventQueue.collector,
-        );
+            self.0.step(
+                gravity.0,
+                &integrationParameters.0,
+                &mut islands.0,
+                &mut broadPhase.0,
+                &mut narrowPhase.0,
+                &mut bodies.0,
+                &mut colliders.0,
+                &mut joints.0,
+                &mut articulations.0,
+                &mut softBodies.0,
+                &mut ccd_solver.0,
+                &hooks,
+                &eventQueue.collector,
+            );
+        }
     }
 }
