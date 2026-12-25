@@ -1819,7 +1819,9 @@ impl RawSoftBodySet {
     }
 
     pub fn sbMeshIsOriented(&self, handle: FlatHandle, i: usize) -> bool {
-        self.map(handle, |sb| sb.meshes().nth(i).is_some_and(|m| m.is_oriented()))
+        self.map(handle, |sb| {
+            sb.meshes().nth(i).is_some_and(|m| m.is_oriented())
+        })
     }
 
     /// The world-space vertex positions of a collision mesh, `DIM` floats per vertex.
