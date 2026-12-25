@@ -5,7 +5,6 @@ use rapier::math::{IVector, Pose, Rotation, Vector, DIM};
 use rapier::parry::query;
 use rapier::parry::query::{
     DefaultQueryDispatcher, NonlinearRigidMotion, QueryDispatcher, Ray, ShapeCastOptions,
-    ShapeCastStatus,
 };
 use rapier::parry::transformation::vhacd::{VHACDParameters, VHACD};
 #[cfg(feature = "dim3")]
@@ -195,6 +194,25 @@ impl SharedShapeUtility for SharedShape {
     }
 }
 
+fn with_leaf_shape<R>(
+    pos: &Pose,
+    shape: &dyn Shape,
+    subshape: u32,
+    mut f: impl FnMut(&Pose, Option<&Pose>, &dyn Shape) -> R,
+) -> R {
+    if let Some(composite) = shape.as_composite_shape() {
+        let mut result = None;
+        composite.map_part_at(subshape, &mut |part_pos, part_shape, _| {
+            let world_pos = part_pos.map_or(*pos, |p| *pos * *p);
+            result = Some(f(&world_pos, part_pos, part_shape));
+        });
+        if let Some(result) = result {
+            return result;
+        }
+    }
+    f(pos, None, shape)
+}
+
 pub(crate) fn populate_local_nonlinear_hit_contact(
     dispatcher: &dyn QueryDispatcher,
     pos1: &Pose,
@@ -203,13 +221,17 @@ pub(crate) fn populate_local_nonlinear_hit_contact(
     g2: &dyn Shape,
     hit: &mut rapier::geometry::ShapeCastHit,
 ) {
-    let pos12 = pos1.inv_mul(pos2);
-    if let Ok(Some(contact)) = dispatcher.contact(&pos12, g1, g2, f32::MAX) {
-        hit.witness1 = contact.point1;
-        hit.witness2 = contact.point2;
-        hit.normal1 = contact.normal1;
-        hit.normal2 = contact.normal2;
-    }
+    with_leaf_shape(pos1, g1, hit.subshape1, |leaf_pos1, part_pos1, leaf1| {
+        with_leaf_shape(pos2, g2, hit.subshape2, |leaf_pos2, part_pos2, leaf2| {
+            let pos12 = leaf_pos1.inv_mul(leaf_pos2);
+            if let Ok(Some(contact)) = dispatcher.contact(&pos12, leaf1, leaf2, f32::MAX) {
+                hit.witness1 = part_pos1.map_or(contact.point1, |p| *p * contact.point1);
+                hit.witness2 = part_pos2.map_or(contact.point2, |p| *p * contact.point2);
+                hit.normal1 = part_pos1.map_or(contact.normal1, |p| p.rotation * contact.normal1);
+                hit.normal2 = part_pos2.map_or(contact.normal2, |p| p.rotation * contact.normal2);
+            }
+        });
+    });
 }
 
 pub(crate) fn cast_shapes_nonlinear_with_contact(
@@ -232,16 +254,14 @@ pub(crate) fn cast_shapes_nonlinear_with_contact(
             stop_at_penetration,
         )
         .ok()??;
-    if stop_at_penetration && hit.status != ShapeCastStatus::Converged {
-        populate_local_nonlinear_hit_contact(
-            &DefaultQueryDispatcher,
-            &motion1.position_at_time(hit.time_of_impact),
-            g1,
-            &motion2.position_at_time(hit.time_of_impact),
-            g2,
-            &mut hit,
-        );
-    }
+    populate_local_nonlinear_hit_contact(
+        &DefaultQueryDispatcher,
+        &motion1.position_at_time(hit.time_of_impact),
+        g1,
+        &motion2.position_at_time(hit.time_of_impact),
+        g2,
+        &mut hit,
+    );
     Some(hit)
 }
 

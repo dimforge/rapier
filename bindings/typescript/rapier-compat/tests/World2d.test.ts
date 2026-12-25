@@ -130,6 +130,57 @@ describe("2d/World", () => {
         expect(overlapWorld.time_of_impact).toBe(0);
         expect(overlapWorld.normal1.y).toBeCloseTo(-1, 3);
         expect(overlapWorld.normal2.y).toBeCloseTo(1, 3);
+
+        // Dyadic time_of_impact (maxToi / 4) still reports impact-time corner witnesses and normals.
+        const dyadicY =
+            0.009 +
+            Math.hypot(0.024, 0.009) *
+                Math.sin(Math.atan2(9, 24) + spin * 0.0025);
+        const dyadicShelf = world.createCollider(
+            ColliderDesc.cuboid(0.024, 0.009).setTranslation(0, dyadicY),
+            world.createRigidBody(RigidBodyDesc.fixed()),
+        );
+        world.propagateModifiedBodyPositionsToColliders();
+        const dyadicHit = bar.castColliderNonlinear(
+            zero,
+            zero,
+            spin,
+            dyadicShelf,
+            zero,
+            zero,
+            0,
+            0,
+            0.01,
+            true,
+        )!;
+        expect(dyadicHit.time_of_impact).toBeCloseTo(0.0025, 4);
+        expect(dyadicHit.witness1.x).toBeCloseTo(0.024, 3);
+        expect(dyadicHit.witness1.y).toBeCloseTo(0.009, 3);
+
+        // With stop_at_penetration = false, a compound receding from one child hits the second child with that child's witness.
+        const twoSpan = new Compound(
+            [new Cuboid(0.005, 0.005), new Cuboid(0.005, 0.005)],
+            [new Vector2(0, 0), new Vector2(0.03, 0)],
+            [0, 0],
+        );
+        const secondSpanHit = twoSpan.castShapeNonlinear(
+            zero,
+            0,
+            zero,
+            zero,
+            0,
+            new Cuboid(0.005, 0.005),
+            new Vector2(0.008, 0),
+            0,
+            zero,
+            new Vector2(1, 0),
+            0,
+            0,
+            0.05,
+            false,
+        )!;
+        expect(secondSpanHit.time_of_impact).toBeCloseTo(0.012, 4);
+        expect(secondSpanHit.witness1.x).toBeCloseTo(0.025, 3);
     });
 
     test("step with EventQueue and omitted PhysicsHooks solves contacts on FILTER_CONTACT_PAIRS colliders", () => {

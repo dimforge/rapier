@@ -8,7 +8,7 @@ use crate::utils::{self, FlatHandle};
 use rapier::geometry::DefaultBroadPhase;
 use rapier::geometry::{Aabb, ColliderHandle, Ray};
 use rapier::math::Pose;
-use rapier::parry::query::{NonlinearRigidMotion, ShapeCastOptions, ShapeCastStatus};
+use rapier::parry::query::{NonlinearRigidMotion, ShapeCastOptions};
 use rapier::pipeline::{QueryFilter, QueryFilterFlags};
 use rapier::prelude::FeatureId;
 use wasm_bindgen::prelude::*;
@@ -586,21 +586,19 @@ impl RawBroadPhase {
             query_pipeline
                 .cast_shape_nonlinear(motion, &*shape.0, start_time, maxToi, stop_at_penetration)
                 .map(|(handle, mut hit)| {
-                    if stop_at_penetration && hit.status != ShapeCastStatus::Converged {
-                        if let Some(co) = colliders.0.get(handle) {
-                            let pos1 = co.position();
-                            let pos2 = motion.position_at_time(hit.time_of_impact);
-                            crate::geometry::shape::populate_local_nonlinear_hit_contact(
-                                narrow_phase.0.query_dispatcher(),
-                                pos1,
-                                co.shape(),
-                                &pos2,
-                                &*shape.0,
-                                &mut hit,
-                            );
-                            hit.witness1 = *pos1 * hit.witness1;
-                            hit.normal1 = pos1.rotation * hit.normal1;
-                        }
+                    if let Some(co) = colliders.0.get(handle) {
+                        let pos1 = co.position();
+                        let pos2 = motion.position_at_time(hit.time_of_impact);
+                        crate::geometry::shape::populate_local_nonlinear_hit_contact(
+                            narrow_phase.0.query_dispatcher(),
+                            pos1,
+                            co.shape(),
+                            &pos2,
+                            &*shape.0,
+                            &mut hit,
+                        );
+                        hit.witness1 = *pos1 * hit.witness1;
+                        hit.normal1 = pos1.rotation * hit.normal1;
                     }
                     RawColliderShapeCastHit { handle, hit }
                 })
