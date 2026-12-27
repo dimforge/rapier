@@ -680,6 +680,7 @@ impl ImpulseJointSet {
         &mut self,
         handle: RigidBodyHandle,
     ) -> Vec<ImpulseJointHandle> {
+        self.bump_assembly_epoch();
         let mut deleted = vec![];
 
         if let Some(deleted_id) = self
