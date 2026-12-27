@@ -105,3 +105,20 @@ fn moved_fixed_anchor_invalidates_cached_assembly() {
         "bob should be pinned 2.0 from the moved anchor (dist = {dist})"
     );
 }
+
+/// Removing all joints attached to a rigid body via
+/// `remove_joints_attached_to_rigid_body` must invalidate the cached assembly
+/// (issue #1110).
+#[test]
+fn remove_joints_attached_to_rigid_body_invalidates_cached_assembly() {
+    let mut world = PhysicsWorld::new();
+    let b1 = world.insert_body(RigidBodyBuilder::dynamic());
+    let b2 = world.insert_body(RigidBodyBuilder::dynamic());
+    world.insert_impulse_joint(b1, b2, FixedJointBuilder::new());
+    world.step();
+    world
+        .impulse_joints
+        .remove_joints_attached_to_rigid_body(b1);
+    world.step();
+    assert!(world.impulse_joints.is_empty());
+}
