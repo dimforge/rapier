@@ -883,13 +883,12 @@ pub(super) unsafe fn run_worker(ctx: &SharedCtx, worker_id: usize) {
     /*
      * Stage: write the soft-body impulses back to the soft bodies (parallel over constraints) and
      * the solved particles back to their bodies (parallel over awake bodies; the virtual claim
-     * range covers the constraints then the bodies); worker 0 also writes back the per-body state.
+     * range covers the constraints then the bodies).
      */
     if has_soft {
         let soft = unsafe { &*ctx.soft_constraints };
         let num_constraints = soft.num_element_constraints();
         let all_units = 0..num_constraints + soft.awake.len();
-        let stage_work = all_units.len() + 1;
         let mut done = 0;
         while let Some(claimed) = sync.claim(
             stage,
@@ -912,12 +911,16 @@ pub(super) unsafe fn run_worker(ctx: &SharedCtx, worker_id: usize) {
             }
             done += claimed_len;
         }
-        sync.complete(stage, done, stage_work);
+        sync.complete(stage, done, all_units.len());
+        stage = sync.sync(stage, all_units.len());
+
+        // The serial pass reads the plastic-flow and tear flags set by the constraints
+        // and needs exclusive access to the bodies after particle writeback.
         if worker_id == 0 {
             soft.writeback_bodies();
-            sync.complete(stage, 1, stage_work);
+            sync.complete(stage, 1, 1);
         }
-        stage = sync.sync(stage, stage_work);
+        stage = sync.sync(stage, 1);
     }
 
     /*

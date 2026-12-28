@@ -271,6 +271,64 @@ fn run_sim(num_threads: usize, num_steps: usize) -> Vec<StepRecord> {
 }
 
 #[test]
+fn plastic_cloth_matches_a_single_worker() {
+    fn simulate(threads: usize) -> Vec<[u32; 3]> {
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .build()
+            .unwrap();
+        let mut world = PhysicsWorld::new();
+        world.integration_parameters.dt = 1.0 / 240.0;
+        world
+            .colliders
+            .insert(ColliderBuilder::cuboid(10.0, 0.5, 10.0).translation(-Vector::Y * 0.5));
+        let cloth = world.insert_soft_body(
+            SoftBodyBuilder::cloth(
+                Vector::new(5.0, 2.5, -1.0),
+                Vector::X * 0.25,
+                Vector::Z * 0.25,
+                9,
+                9,
+            )
+            .can_sleep(false)
+            .material(SoftBodyMaterial {
+                young_modulus: 8.0e3,
+                plastic_yield: 0.08,
+                plastic_creep: 25.0,
+                plastic_max: 0.5,
+                edge_plastic_yield: 0.08,
+                edge_plastic_creep: 25.0,
+                edge_plastic_max: 0.5,
+                deformation_damping: 2.0,
+                ..Default::default()
+            })
+            .particle_mass(0.08),
+        );
+        world.insert(
+            RigidBodyBuilder::dynamic()
+                .translation(Vector::new(6.1, 4.0, 0.0))
+                .linvel(-Vector::Y * 6.0),
+            ColliderBuilder::cuboid(0.35, 0.35, 0.35).density(900.0),
+        );
+        pool.install(|| {
+            for _ in 0..400 {
+                world.step();
+            }
+        });
+        world.soft_bodies[cloth]
+            .particles()
+            .iter()
+            .map(|p| p.position().to_array().map(f32::to_bits))
+            .collect()
+    }
+
+    let expected = simulate(1);
+    for (i, (a, b)) in simulate(8).iter().zip(&expected).enumerate() {
+        assert_eq!(a, b, "particle {i}");
+    }
+}
+
+#[test]
 fn identical_results_for_any_worker_count() {
     const STEPS: usize = 160;
     let base = run_sim(1, STEPS);
