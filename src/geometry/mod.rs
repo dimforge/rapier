@@ -81,6 +81,12 @@ pub type Cylinder = parry::shape::Cylinder;
 /// A cone shape.
 #[cfg(feature = "dim3")]
 pub type Cone = parry::shape::Cone;
+/// A tapered cylinder (circular frustum) shape.
+#[cfg(feature = "dim3")]
+pub type TaperedCylinder = parry::shape::TaperedCylinder;
+/// A tapered capsule shape.
+#[cfg(feature = "dim3")]
+pub type TaperedCapsule = parry::shape::TaperedCapsule;
 /// An axis-aligned bounding box.
 pub type Aabb = parry::bounding_volume::Aabb;
 /// A ray that can be cast against colliders.

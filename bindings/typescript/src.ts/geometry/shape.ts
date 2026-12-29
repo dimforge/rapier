@@ -221,6 +221,20 @@ export abstract class Shape {
                 radius = rawSet.coRadius(handle);
                 borderRadius = rawSet.coRoundRadius(handle);
                 return new RoundCone(halfHeight, radius, borderRadius);
+            case RawShapeType.TaperedCylinder:
+                halfHeight = rawSet.coHalfHeight(handle);
+                return new TaperedCylinder(
+                    halfHeight,
+                    rawSet.coRadiusBottom(handle),
+                    rawSet.coRadiusTop(handle),
+                );
+            case RawShapeType.TaperedCapsule:
+                halfHeight = rawSet.coHalfHeight(handle);
+                return new TaperedCapsule(
+                    halfHeight,
+                    rawSet.coRadiusBottom(handle),
+                    rawSet.coRadiusTop(handle),
+                );
             // #endif
 
             default:
@@ -429,6 +443,20 @@ export abstract class Shape {
                     radius = rawShape.radius();
                     borderRadius = rawShape.roundRadius();
                     return new RoundCone(halfHeight, radius, borderRadius);
+                case RawShapeType.TaperedCylinder:
+                    halfHeight = rawShape.halfHeight();
+                    return new TaperedCylinder(
+                        halfHeight,
+                        rawShape.radiusBottom(),
+                        rawShape.radiusTop(),
+                    );
+                case RawShapeType.TaperedCapsule:
+                    halfHeight = rawShape.halfHeight();
+                    return new TaperedCapsule(
+                        halfHeight,
+                        rawShape.radiusBottom(),
+                        rawShape.radiusTop(),
+                    );
                 // #endif
 
                 case RawShapeType.Compound:
@@ -810,6 +838,8 @@ export enum ShapeType {
     RoundConvexPolyhedron = 16,
     HalfSpace = 17,
     Voxels = 18,
+    TaperedCylinder = 19,
+    TaperedCapsule = 20,
 }
 
 // NOTE: this **must** match the bits in the HeightFieldFlags on the rust side.
@@ -2010,6 +2040,80 @@ export class RoundCone extends Shape {
             this.halfHeight,
             this.radius,
             this.borderRadius,
+        );
+    }
+}
+
+/**
+ * A shape that is a 3D tapered cylinder (circular frustum) aligned with the `y` axis.
+ */
+export class TaperedCylinder extends Shape {
+    readonly type = ShapeType.TaperedCylinder;
+
+    /**
+     * Half the total height of the tapered cylinder along the `y` axis.
+     */
+    halfHeight: number;
+
+    /**
+     * Radius of the bottom circular cap at `y = -halfHeight`.
+     */
+    radiusBottom: number;
+
+    /**
+     * Radius of the top circular cap at `y = +halfHeight`.
+     */
+    radiusTop: number;
+
+    constructor(halfHeight: number, radiusBottom: number, radiusTop: number) {
+        super();
+        this.halfHeight = halfHeight;
+        this.radiusBottom = radiusBottom;
+        this.radiusTop = radiusTop;
+    }
+
+    public intoRaw(): RawShape {
+        return RawShape.taperedCylinder(
+            this.halfHeight,
+            this.radiusBottom,
+            this.radiusTop,
+        );
+    }
+}
+
+/**
+ * A shape that is a 3D tapered capsule aligned with the `y` axis.
+ */
+export class TaperedCapsule extends Shape {
+    readonly type = ShapeType.TaperedCapsule;
+
+    /**
+     * Half the center-to-center distance between the two spheres along the `y` axis.
+     */
+    halfHeight: number;
+
+    /**
+     * Radius of the bottom sphere centered at `y = -halfHeight`.
+     */
+    radiusBottom: number;
+
+    /**
+     * Radius of the top sphere centered at `y = +halfHeight`.
+     */
+    radiusTop: number;
+
+    constructor(halfHeight: number, radiusBottom: number, radiusTop: number) {
+        super();
+        this.halfHeight = halfHeight;
+        this.radiusBottom = radiusBottom;
+        this.radiusTop = radiusTop;
+    }
+
+    public intoRaw(): RawShape {
+        return RawShape.taperedCapsule(
+            this.halfHeight,
+            this.radiusBottom,
+            this.radiusTop,
         );
     }
 }
