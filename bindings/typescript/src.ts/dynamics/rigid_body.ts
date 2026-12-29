@@ -317,6 +317,27 @@ export class RigidBody {
     }
 
     /**
+     * Allow (or disallow) this rigid-body to exceed the angular speed cap.
+     *
+     * By default the angular velocity is clamped to about 45° per step to keep CCD reliable.
+     * Pass `true` for bodies that must spin fast, e.g. wheels.
+     *
+     * @param allow - If `true`, the angular velocity of this rigid-body will not be clamped.
+     */
+    public setAllowFastRotation(allow: boolean) {
+        this.rawSet.rbSetAllowFastRotation(this.handle, allow);
+    }
+
+    /**
+     * Is this rigid-body allowed to exceed the angular speed cap?
+     *
+     * See `RigidBody.setAllowFastRotation`.
+     */
+    public isFastRotationAllowed(): boolean {
+        return this.rawSet.rbIsFastRotationAllowed(this.handle);
+    }
+
+    /**
      * Sets the soft-CCD prediction distance for this rigid-body.
      *
      * See the documentation of `RigidBodyDesc.setSoftCcdPrediction` for

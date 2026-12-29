@@ -1,3 +1,10 @@
+## Unreleased
+
+### Added
+
+- `RigidBody.setAllowFastRotation` and `RigidBody.isFastRotationAllowed`: let a body exceed the default angular
+  speed cap of about 45° per step.
+
 ## 0.21.0 (24 September 2026)
 
 ### Breaking changes
