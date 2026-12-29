@@ -510,6 +510,10 @@ impl RawRigidBodySet {
         self.map_mut(handle, |rb| rb.enable_ccd(enabled))
     }
 
+    pub fn rbSetAllowFastRotation(&mut self, handle: FlatHandle, allow: bool) {
+        self.map_mut(handle, |rb| rb.set_allow_fast_rotation(allow))
+    }
+
     pub fn rbSetSoftCcdPrediction(&mut self, handle: FlatHandle, prediction: f32) {
         self.map_mut(handle, |rb| rb.set_soft_ccd_prediction(prediction))
     }
@@ -754,6 +758,11 @@ impl RawRigidBodySet {
     pub fn rbIsCcdEnabled(&self, handle: FlatHandle) -> bool {
         self.map(handle, |rb| rb.is_ccd_enabled())
     }
+
+    pub fn rbIsFastRotationAllowed(&self, handle: FlatHandle) -> bool {
+        self.map(handle, |rb| rb.is_fast_rotation_allowed())
+    }
+
     pub fn rbSoftCcdPrediction(&self, handle: FlatHandle) -> f32 {
         self.map(handle, |rb| rb.soft_ccd_prediction())
     }
