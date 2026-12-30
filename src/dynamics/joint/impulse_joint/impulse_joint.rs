@@ -22,6 +22,14 @@ pub struct ImpulseJoint {
     /// The impulses applied by this joint.
     pub impulses: SpatialVector,
 
+    /// The total world-space linear impulse (N*s) applied by this joint on body 1 over the last step.
+    #[cfg_attr(feature = "serde-serialize", serde(skip, default))]
+    pub total_force_impulse: crate::math::Vector,
+
+    /// The total world-space angular impulse (N*m*s) applied by this joint on body 1 about the joint anchor over the last step.
+    #[cfg_attr(feature = "serde-serialize", serde(skip, default))]
+    pub total_torque_impulse: crate::math::AngVector,
+
     // A joint needs to know its handle to simplify its removal.
     pub(crate) handle: ImpulseJointHandle,
 

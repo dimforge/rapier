@@ -168,6 +168,39 @@ export class ImpulseJoint {
         return this.rawSet.jointType(this.handle) as number as JointType;
     }
 
+    /**
+     * Total world-space linear impulse (N*s) applied by this joint on body 1 over the last step.
+     *
+     * @param {Vector?} target - The object to be populated. If provided,
+     * the function returns this object instead of creating a new one.
+     */
+    public forceImpulse(target?: Vector): Vector {
+        this.rawSet.jointForceImpulse(this.handle, scratchBuffer);
+        return VectorOps.fromBuffer(scratchBuffer, target);
+    }
+
+    // #if DIM2
+    /**
+     * Total angular impulse (N*m*s) applied by this joint on body 1 about the joint anchor over the last step.
+     */
+    public torqueImpulse(): number {
+        return this.rawSet.jointTorqueImpulse(this.handle);
+    }
+    // #endif
+
+    // #if DIM3
+    /**
+     * Total world-space angular impulse (N*m*s) applied by this joint on body 1 about the joint anchor over the last step.
+     *
+     * @param {Vector?} target - The object to be populated. If provided,
+     * the function returns this object instead of creating a new one.
+     */
+    public torqueImpulse(target?: Vector): Vector {
+        this.rawSet.jointTorqueImpulse(this.handle, scratchBuffer);
+        return VectorOps.fromBuffer(scratchBuffer, target);
+    }
+    // #endif
+
     // #if DIM3
     /**
      * The rotation quaternion that aligns this joint's first local axis to the `x` axis.
@@ -289,6 +322,20 @@ export class ImpulseJoint {
         rawRot.free();
     }
     // #endif
+
+    /**
+     * Indicates if this joint is currently enabled.
+     */
+    public isEnabled(): boolean {
+        return this.rawSet.jointIsEnabled(this.handle);
+    }
+
+    /**
+     * Controls whether this joint is enabled in the constraint solver.
+     */
+    public setEnabled(enabled: boolean) {
+        this.rawSet.jointSetEnabled(this.handle, enabled);
+    }
 
     /**
      * Controls whether contacts are computed between colliders attached

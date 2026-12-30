@@ -4,8 +4,8 @@ use parry::utils::hashset::HashSet;
 use super::ImpulseJoint;
 use crate::geometry::{InteractionGraph, RigidBodyGraphIndex, TemporaryInteractionIndex};
 
-use crate::data::Coarena;
 use crate::data::arena::Arena;
+use crate::data::Coarena;
 use crate::dynamics::{
     GenericJoint, ImpulseJointHandle, IslandManager, RigidBodyHandle, RigidBodySet,
 };
@@ -395,6 +395,8 @@ impl ImpulseJointSet {
             body2,
             data,
             impulses: Default::default(),
+            total_force_impulse: Default::default(),
+            total_torque_impulse: Default::default(),
             handle: ImpulseJointHandle(handle),
             solver_body_ids: [u32::MAX; 2],
             solver_color: crate::geometry::contact_pair::SOLVER_COLOR_UNCOLORED,
@@ -603,8 +605,13 @@ impl ImpulseJointSet {
             let rb1 = &bodies[joint.body1];
             let rb2 = &bodies[joint.body2];
 
-            if joint.data.is_enabled()
-                && (rb1.is_dynamic_or_kinematic() || rb2.is_dynamic_or_kinematic())
+            if !joint.data.is_enabled() {
+                joint.total_force_impulse = Default::default();
+                joint.total_torque_impulse = Default::default();
+                continue;
+            }
+
+            if (rb1.is_dynamic_or_kinematic() || rb2.is_dynamic_or_kinematic())
                 && (!rb1.is_dynamic_or_kinematic() || !rb1.is_sleeping())
                 && (!rb2.is_dynamic_or_kinematic() || !rb2.is_sleeping())
             {

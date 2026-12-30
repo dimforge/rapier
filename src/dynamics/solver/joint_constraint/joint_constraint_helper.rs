@@ -2,13 +2,13 @@
 //! jacobian bases, lock/limit/motor row assembly, and the Gram-Schmidt
 //! orthogonalization of a joint's rows.
 
-use crate::dynamics::solver::MotorParameters;
-use crate::dynamics::solver::joint_constraint::JointSolverBody;
 use crate::dynamics::solver::joint_constraint::joint_velocity_constraint::{
     JointConstraint, WritebackId,
 };
+use crate::dynamics::solver::joint_constraint::JointSolverBody;
+use crate::dynamics::solver::MotorParameters;
 use crate::dynamics::{IntegrationParameters, JointIndex};
-use crate::math::{DIM, Real};
+use crate::math::{Real, DIM};
 use crate::utils;
 #[cfg(feature = "dim3")]
 use crate::utils::OrthonormalBasis;
@@ -89,6 +89,7 @@ pub struct JointConstraintHelper<N: ScalarType> {
     pub cmat2_basis: [N::AngVector; 2],
     pub lin_err: N::Vector,
     pub ang_err: N::Rotation,
+    pub r1: N::Vector,
 }
 
 impl<N: ScalarType> JointConstraintHelper<N> {
@@ -150,6 +151,7 @@ impl<N: ScalarType> JointConstraintHelper<N> {
             ],
             lin_err,
             ang_err,
+            r1,
         };
         #[cfg(feature = "dim3")]
         return Self {
@@ -160,6 +162,7 @@ impl<N: ScalarType> JointConstraintHelper<N> {
             ang_basis,
             lin_err,
             ang_err,
+            r1,
         };
     }
 
