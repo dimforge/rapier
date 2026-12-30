@@ -7,7 +7,7 @@ use crate::geometry::{
     ColliderParent, ColliderPosition, ColliderShape, ColliderType, InteractionGroups,
     MeshConverter, MeshConverterError, SharedShape,
 };
-use crate::math::{AngVector, DIM, IVector, Pose, Real, Rotation, Vector, rotation_from_angle};
+use crate::math::{rotation_from_angle, AngVector, IVector, Pose, Real, Rotation, Vector, DIM};
 use crate::parry::transformation::vhacd::VHACDParameters;
 use crate::pipeline::{ActiveEvents, ActiveHooks};
 use crate::prelude::{ColliderEnabled, IntegrationParameters};
@@ -848,6 +848,28 @@ impl ColliderBuilder {
     #[cfg(feature = "dim3")]
     pub fn round_cone(half_height: Real, radius: Real, border_radius: Real) -> Self {
         Self::new(SharedShape::round_cone(half_height, radius, border_radius))
+    }
+
+    /// Initialize a new collider builder with a tapered cylinder (circular frustum) defined by its
+    /// half-height along the Y axis, bottom radius at `-half_height`, and top radius at `+half_height`.
+    #[cfg(feature = "dim3")]
+    pub fn tapered_cylinder(half_height: Real, radius_bottom: Real, radius_top: Real) -> Self {
+        Self::new(SharedShape::tapered_cylinder(
+            half_height,
+            radius_bottom,
+            radius_top,
+        ))
+    }
+
+    /// Initialize a new collider builder with a tapered capsule defined by its half-height
+    /// along the Y axis, bottom sphere radius at `-half_height`, and top sphere radius at `+half_height`.
+    #[cfg(feature = "dim3")]
+    pub fn tapered_capsule(half_height: Real, radius_bottom: Real, radius_top: Real) -> Self {
+        Self::new(SharedShape::tapered_capsule(
+            half_height,
+            radius_bottom,
+            radius_top,
+        ))
     }
 
     /// Initialize a new collider builder with a cuboid shape defined by its half-extents.

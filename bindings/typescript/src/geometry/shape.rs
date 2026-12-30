@@ -203,6 +203,8 @@ pub enum RawShapeType {
     RoundConvexPolyhedron = 16,
     HalfSpace = 17,
     Voxels = 18,
+    TaperedCylinder = 19,
+    TaperedCapsule = 20,
 }
 
 /// Parameters for VHACD convex decomposition algorithm
@@ -323,6 +325,10 @@ impl RawShape {
             rapier::geometry::ShapeType::Cylinder => RawShapeType::Cylinder,
             #[cfg(feature = "dim3")]
             rapier::geometry::ShapeType::Cone => RawShapeType::Cone,
+            #[cfg(feature = "dim3")]
+            rapier::geometry::ShapeType::TaperedCylinder => RawShapeType::TaperedCylinder,
+            #[cfg(feature = "dim3")]
+            rapier::geometry::ShapeType::TaperedCapsule => RawShapeType::TaperedCapsule,
             rapier::geometry::ShapeType::RoundCuboid => RawShapeType::RoundCuboid,
             rapier::geometry::ShapeType::RoundTriangle => RawShapeType::RoundTriangle,
             #[cfg(feature = "dim3")]
@@ -402,6 +408,40 @@ impl RawShape {
                 .0
                 .as_round_cone()
                 .map(|cone| cone.inner_shape.half_height),
+            #[cfg(feature = "dim3")]
+            rapier::geometry::ShapeType::TaperedCylinder => {
+                self.0.as_tapered_cylinder().map(|s| s.half_height)
+            }
+            #[cfg(feature = "dim3")]
+            rapier::geometry::ShapeType::TaperedCapsule => {
+                self.0.as_tapered_capsule().map(|s| s.half_height)
+            }
+            _ => None,
+        }
+    }
+
+    #[cfg(feature = "dim3")]
+    pub fn radiusBottom(&self) -> Option<f32> {
+        match self.0.shape_type() {
+            rapier::geometry::ShapeType::TaperedCylinder => {
+                self.0.as_tapered_cylinder().map(|s| s.radius_bottom)
+            }
+            rapier::geometry::ShapeType::TaperedCapsule => {
+                self.0.as_tapered_capsule().map(|s| s.radius_bottom)
+            }
+            _ => None,
+        }
+    }
+
+    #[cfg(feature = "dim3")]
+    pub fn radiusTop(&self) -> Option<f32> {
+        match self.0.shape_type() {
+            rapier::geometry::ShapeType::TaperedCylinder => {
+                self.0.as_tapered_cylinder().map(|s| s.radius_top)
+            }
+            rapier::geometry::ShapeType::TaperedCapsule => {
+                self.0.as_tapered_capsule().map(|s| s.radius_top)
+            }
             _ => None,
         }
     }
@@ -730,6 +770,24 @@ impl RawShape {
     #[cfg(feature = "dim3")]
     pub fn roundCone(halfHeight: f32, radius: f32, borderRadius: f32) -> Self {
         Self(SharedShape::round_cone(halfHeight, radius, borderRadius))
+    }
+
+    #[cfg(feature = "dim3")]
+    pub fn taperedCylinder(halfHeight: f32, radiusBottom: f32, radiusTop: f32) -> Self {
+        Self(SharedShape::tapered_cylinder(
+            halfHeight,
+            radiusBottom,
+            radiusTop,
+        ))
+    }
+
+    #[cfg(feature = "dim3")]
+    pub fn taperedCapsule(halfHeight: f32, radiusBottom: f32, radiusTop: f32) -> Self {
+        Self(SharedShape::tapered_capsule(
+            halfHeight,
+            radiusBottom,
+            radiusTop,
+        ))
     }
 
     pub fn voxels(voxel_size: &RawVector, grid_coords: Vec<i32>) -> Self {

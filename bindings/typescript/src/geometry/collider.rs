@@ -256,6 +256,10 @@ impl RawColliderSet {
             ShapeType::Cylinder => RawShapeType::Cylinder,
             #[cfg(feature = "dim3")]
             ShapeType::Cone => RawShapeType::Cone,
+            #[cfg(feature = "dim3")]
+            ShapeType::TaperedCylinder => RawShapeType::TaperedCylinder,
+            #[cfg(feature = "dim3")]
+            ShapeType::TaperedCapsule => RawShapeType::TaperedCapsule,
             ShapeType::RoundCuboid => RawShapeType::RoundCuboid,
             ShapeType::RoundTriangle => RawShapeType::RoundTriangle,
             #[cfg(feature = "dim3")]
@@ -452,6 +456,10 @@ impl RawColliderSet {
                 .shape()
                 .as_round_cone()
                 .map(|b| b.inner_shape.half_height),
+            #[cfg(feature = "dim3")]
+            ShapeType::TaperedCylinder => co.shape().as_tapered_cylinder().map(|b| b.half_height),
+            #[cfg(feature = "dim3")]
+            ShapeType::TaperedCapsule => co.shape().as_tapered_capsule().map(|b| b.half_height),
             _ => None,
         })
     }
@@ -486,6 +494,68 @@ impl RawColliderSet {
                 .shape_mut()
                 .as_round_cone_mut()
                 .map(|b| b.inner_shape.half_height = newHalfheight),
+            #[cfg(feature = "dim3")]
+            ShapeType::TaperedCylinder => co
+                .shape_mut()
+                .as_tapered_cylinder_mut()
+                .map(|b| b.half_height = newHalfheight),
+            #[cfg(feature = "dim3")]
+            ShapeType::TaperedCapsule => co
+                .shape_mut()
+                .as_tapered_capsule_mut()
+                .map(|b| b.half_height = newHalfheight),
+            _ => None,
+        });
+    }
+
+    /// The bottom radius of this collider if it is a tapered cylinder or tapered capsule.
+    #[cfg(feature = "dim3")]
+    pub fn coRadiusBottom(&self, handle: FlatHandle) -> Option<f32> {
+        self.map(handle, |co| match co.shape().shape_type() {
+            ShapeType::TaperedCylinder => co.shape().as_tapered_cylinder().map(|b| b.radius_bottom),
+            ShapeType::TaperedCapsule => co.shape().as_tapered_capsule().map(|b| b.radius_bottom),
+            _ => None,
+        })
+    }
+
+    /// Set the bottom radius of this collider if it is a tapered cylinder or tapered capsule.
+    #[cfg(feature = "dim3")]
+    pub fn coSetRadiusBottom(&mut self, handle: FlatHandle, newRadius: Real) {
+        self.map_mut(handle, |co| match co.shape().shape_type() {
+            ShapeType::TaperedCylinder => co
+                .shape_mut()
+                .as_tapered_cylinder_mut()
+                .map(|b| b.radius_bottom = newRadius),
+            ShapeType::TaperedCapsule => co
+                .shape_mut()
+                .as_tapered_capsule_mut()
+                .map(|b| b.radius_bottom = newRadius),
+            _ => None,
+        });
+    }
+
+    /// The top radius of this collider if it is a tapered cylinder or tapered capsule.
+    #[cfg(feature = "dim3")]
+    pub fn coRadiusTop(&self, handle: FlatHandle) -> Option<f32> {
+        self.map(handle, |co| match co.shape().shape_type() {
+            ShapeType::TaperedCylinder => co.shape().as_tapered_cylinder().map(|b| b.radius_top),
+            ShapeType::TaperedCapsule => co.shape().as_tapered_capsule().map(|b| b.radius_top),
+            _ => None,
+        })
+    }
+
+    /// Set the top radius of this collider if it is a tapered cylinder or tapered capsule.
+    #[cfg(feature = "dim3")]
+    pub fn coSetRadiusTop(&mut self, handle: FlatHandle, newRadius: Real) {
+        self.map_mut(handle, |co| match co.shape().shape_type() {
+            ShapeType::TaperedCylinder => co
+                .shape_mut()
+                .as_tapered_cylinder_mut()
+                .map(|b| b.radius_top = newRadius),
+            ShapeType::TaperedCapsule => co
+                .shape_mut()
+                .as_tapered_capsule_mut()
+                .map(|b| b.radius_top = newRadius),
             _ => None,
         });
     }

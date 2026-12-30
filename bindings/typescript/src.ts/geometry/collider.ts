@@ -29,6 +29,8 @@ import {
     RoundCylinder,
     Cone,
     RoundCone,
+    TaperedCylinder,
+    TaperedCapsule,
     ConvexPolyhedron,
     RoundConvexPolyhedron,
     HeightFieldFlags,
@@ -786,6 +788,36 @@ export class Collider {
     public setHalfHeight(newHalfheight: number) {
         this.colliderSet.raw.coSetHalfHeight(this.handle, newHalfheight);
     }
+
+    // #if DIM3
+    /**
+     * The bottom radius of this collider if it is a tapered cylinder or tapered capsule.
+     */
+    public radiusBottom(): number {
+        return this.colliderSet.raw.coRadiusBottom(this.handle);
+    }
+
+    /**
+     * Sets the bottom radius of this collider if it is a tapered cylinder or tapered capsule.
+     */
+    public setRadiusBottom(newRadius: number): void {
+        this.colliderSet.raw.coSetRadiusBottom(this.handle, newRadius);
+    }
+
+    /**
+     * The top radius of this collider if it is a tapered cylinder or tapered capsule.
+     */
+    public radiusTop(): number {
+        return this.colliderSet.raw.coRadiusTop(this.handle);
+    }
+
+    /**
+     * Sets the top radius of this collider if it is a tapered cylinder or tapered capsule.
+     */
+    public setRadiusTop(newRadius: number): void {
+        this.colliderSet.raw.coSetRadiusTop(this.handle, newRadius);
+    }
+    // #endif
 
     /**
      * If this collider has a Voxels shape, this will mark the voxel at the
@@ -1789,6 +1821,38 @@ export class ColliderDesc {
         borderRadius: number,
     ): ColliderDesc {
         const shape = new RoundCone(halfHeight, radius, borderRadius);
+        return new ColliderDesc(shape);
+    }
+
+    /**
+     * Create a new collider descriptor with a tapered cylinder (circular frustum) shape.
+     *
+     * @param halfHeight - Half the total height along the `y` axis.
+     * @param radiusBottom - Radius of the bottom circular cap at `y = -halfHeight`.
+     * @param radiusTop - Radius of the top circular cap at `y = +halfHeight`.
+     */
+    public static taperedCylinder(
+        halfHeight: number,
+        radiusBottom: number,
+        radiusTop: number,
+    ): ColliderDesc {
+        const shape = new TaperedCylinder(halfHeight, radiusBottom, radiusTop);
+        return new ColliderDesc(shape);
+    }
+
+    /**
+     * Create a new collider descriptor with a tapered capsule shape.
+     *
+     * @param halfHeight - Half the center-to-center distance along the `y` axis.
+     * @param radiusBottom - Radius of the bottom sphere at `y = -halfHeight`.
+     * @param radiusTop - Radius of the top sphere at `y = +halfHeight`.
+     */
+    public static taperedCapsule(
+        halfHeight: number,
+        radiusBottom: number,
+        radiusTop: number,
+    ): ColliderDesc {
+        const shape = new TaperedCapsule(halfHeight, radiusBottom, radiusTop);
         return new ColliderDesc(shape);
     }
 

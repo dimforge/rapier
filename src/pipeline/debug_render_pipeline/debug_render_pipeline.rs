@@ -1,4 +1,4 @@
-use super::{DebugColor, DebugRenderBackend, outlines};
+use super::{outlines, DebugColor, DebugRenderBackend};
 use crate::alloc_prelude::*;
 use crate::dynamics::{
     GenericJoint, ImpulseJointSet, MultibodyJointSet, RigidBody, RigidBodySet, RigidBodyType,
@@ -9,13 +9,13 @@ use crate::geometry::{Ball, ColliderSet, Cuboid, NarrowPhase, Shape, TypedShape}
 use crate::geometry::{Cone, Cylinder};
 #[cfg(feature = "dim2")]
 use crate::geometry::{ConvexPolygon, RoundShape};
-use crate::math::{DIM, Matrix, Pose, Vector};
-use crate::pipeline::debug_render_pipeline::DebugRenderStyle;
+use crate::math::{Matrix, Pose, Vector, DIM};
 use crate::pipeline::debug_render_pipeline::debug_render_backend::DebugRenderObject;
+use crate::pipeline::debug_render_pipeline::DebugRenderStyle;
 use crate::utils::OrthonormalBasis;
 use core::any::TypeId;
-use parry::utils::PoseOpt;
 use parry::utils::hashmap::HashMap;
+use parry::utils::PoseOpt;
 
 bitflags::bitflags! {
     /// Flags indicating what part of the physics engine should be rendered
@@ -887,6 +887,14 @@ impl DebugRenderPipeline {
                     Vector::new(s.radius, s.half_height, s.radius) * 2.0,
                     color,
                 )
+            }
+            TypedShape::TaperedCylinder(s) => {
+                let (vtx, idx) = s.to_outline(self.style.subdivisions);
+                backend.draw_polyline(object, &vtx, &idx, pos, Vector::splat(1.0), color)
+            }
+            TypedShape::TaperedCapsule(s) => {
+                let (vtx, idx) = s.to_outline(self.style.subdivisions);
+                backend.draw_polyline(object, &vtx, &idx, pos, Vector::splat(1.0), color)
             }
             /*
              * Round shapes.
