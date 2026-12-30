@@ -22,6 +22,44 @@ impl RawImpulseJointSet {
         self.map(handle, |j| utils::flat_handle(j.body2().0))
     }
 
+    /// Total world-space linear impulse (N*s) applied by this joint on body 1 over the last step.
+    #[cfg(feature = "dim2")]
+    pub fn jointForceImpulse(&self, handle: FlatHandle, scratch_buffer: &js_sys::Float32Array) {
+        self.map(handle, |j| {
+            let u = j.total_force_impulse;
+            scratch_buffer.set_index(0, u.x);
+            scratch_buffer.set_index(1, u.y);
+        });
+    }
+
+    /// Total world-space linear impulse (N*s) applied by this joint on body 1 over the last step.
+    #[cfg(feature = "dim3")]
+    pub fn jointForceImpulse(&self, handle: FlatHandle, scratch_buffer: &js_sys::Float32Array) {
+        self.map(handle, |j| {
+            let u = j.total_force_impulse;
+            scratch_buffer.set_index(0, u.x);
+            scratch_buffer.set_index(1, u.y);
+            scratch_buffer.set_index(2, u.z);
+        });
+    }
+
+    /// Total angular impulse (N*m*s) applied by this joint on body 1 about the joint anchor over the last step.
+    #[cfg(feature = "dim2")]
+    pub fn jointTorqueImpulse(&self, handle: FlatHandle) -> f32 {
+        self.map(handle, |j| j.total_torque_impulse)
+    }
+
+    /// Total world-space angular impulse (N*m*s) applied by this joint on body 1 about the joint anchor over the last step.
+    #[cfg(feature = "dim3")]
+    pub fn jointTorqueImpulse(&self, handle: FlatHandle, scratch_buffer: &js_sys::Float32Array) {
+        self.map(handle, |j| {
+            let u = j.total_torque_impulse;
+            scratch_buffer.set_index(0, u.x);
+            scratch_buffer.set_index(1, u.y);
+            scratch_buffer.set_index(2, u.z);
+        });
+    }
+
     /// The angular part of the joint’s local frame relative to the first rigid-body it is attached to.
     #[cfg(feature = "dim3")]
     pub fn jointFrameX1(&self, handle: FlatHandle, scratch_buffer: &js_sys::Float32Array) {
@@ -149,6 +187,22 @@ impl RawImpulseJointSet {
     ) {
         self.map_mut(handle, |j| {
             j.data.set_local_frame2(Pose::from_parts(anchor.0, rot.0));
+        });
+    }
+
+    /// Is this joint enabled?
+    pub fn jointIsEnabled(&self, handle: FlatHandle) -> bool {
+        self.map(handle, |j| j.data.is_enabled())
+    }
+
+    /// Sets whether this joint is enabled.
+    pub fn jointSetEnabled(&mut self, handle: FlatHandle, enabled: bool) {
+        self.map_mut(handle, |j| {
+            j.data.set_enabled(enabled);
+            if !enabled {
+                j.total_force_impulse = Default::default();
+                j.total_torque_impulse = Default::default();
+            }
         });
     }
 

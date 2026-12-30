@@ -12,7 +12,7 @@ use crate::dynamics::solver::joint_constraint::joint_constraint_builder::JointCo
 use crate::dynamics::solver::joint_constraint::joint_velocity_constraint::JointConstraint;
 use {
     crate::dynamics::solver::joint_constraint::joint_constraint_builder::JointConstraintBuilderSimd,
-    crate::math::{SIMD_WIDTH, SimdReal},
+    crate::math::{SimdReal, SIMD_WIDTH},
 };
 
 pub struct JointConstraintsSet {
@@ -144,6 +144,12 @@ impl JointConstraintsSet {
         let (_, constraints) = self.iter_constraints_mut();
         for mut c in constraints {
             c.writeback_impulses(joints_all);
+        }
+        for builder in &self.velocity_constraints_builder {
+            builder.writeback_total_impulses(&self.velocity_constraints, joints_all);
+        }
+        for builder in &self.simd_velocity_constraints_builder {
+            builder.writeback_total_impulses(&self.simd_velocity_constraints, joints_all);
         }
     }
 }

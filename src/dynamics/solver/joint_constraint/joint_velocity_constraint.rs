@@ -1,13 +1,13 @@
-use crate::dynamics::solver::SolverVel;
 use crate::dynamics::solver::joint_constraint::{AngularLimitParams, JointConstraintHelper};
+use crate::dynamics::solver::SolverVel;
 use crate::dynamics::{
     GenericJoint, IntegrationParameters, JointAxesMask, JointGraphEdge, JointIndex,
 };
-use crate::math::{ANG_DIM, DIM, Real, SPATIAL_DIM};
+use crate::math::{Real, ANG_DIM, DIM, SPATIAL_DIM};
 use crate::utils::{ComponentMul, DotProduct, ScalarType, SimdRealCopy};
 
 use crate::dynamics::solver::solver_body::SolverBodies;
-use crate::math::{SIMD_WIDTH, SimdReal};
+use crate::math::{SimdReal, SIMD_WIDTH};
 use na::SimdValue;
 use parry::math::Pose;
 
@@ -156,7 +156,7 @@ impl JointConstraint<Real, 1> {
         // `JointConstraintBuilder`, not once per substep).
         ang_limits: &[AngularLimitParams<Real>; ANG_DIM],
         out: &mut [Self],
-    ) -> usize {
+    ) -> (usize, crate::math::Vector) {
         let mut len = 0;
         let locked_axes = joint.locked_axes.bits();
         let motor_axes = joint.motor_axes.bits() & !locked_axes;
@@ -354,7 +354,7 @@ impl JointConstraint<Real, 1> {
         }
         JointConstraintHelper::finalize_constraints(&mut out[start..len]);
 
-        len
+        (len, builder.r1)
     }
 
     pub fn solve(&mut self, solver_vels: &mut SolverBodies) {
@@ -406,7 +406,7 @@ impl JointConstraint<SimdReal, SIMD_WIDTH> {
         // wide builder gathers per-axis motors.
         ang_motor: Option<&MotorParameters<SimdReal>>,
         out: &mut [Self],
-    ) -> usize {
+    ) -> (usize, <SimdReal as ScalarType>::Vector) {
         let dt = SimdReal::splat(params.dt);
         let erp_inv_dt = softness.erp_inv_dt(dt);
         let cfm_coeff = softness.cfm_coeff(dt);
@@ -503,7 +503,7 @@ impl JointConstraint<SimdReal, SIMD_WIDTH> {
         }
 
         JointConstraintHelper::finalize_constraints(&mut out[group_start..len]);
-        len
+        (len, builder.r1)
     }
 
     pub fn solve(&mut self, solver_vels: &mut SolverBodies) {

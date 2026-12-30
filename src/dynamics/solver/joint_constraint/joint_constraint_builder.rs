@@ -5,13 +5,14 @@ use crate::dynamics::solver::joint_constraint::{AngularLimitParams, JointSolverB
 use crate::dynamics::solver::solver_body::SolverBodies;
 use crate::dynamics::solver::{joint_data_num_constraints, joint_num_constraints};
 use crate::dynamics::{GenericJoint, ImpulseJoint, IntegrationParameters, JointIndex};
-use crate::math::{ANG_DIM, Real, SPATIAL_DIM};
+use crate::math::{AngVector, Real, Vector, ANG_DIM, SPATIAL_DIM};
 use crate::prelude::RigidBodySet;
+use crate::utils::CrossProduct;
 
 use {
-    crate::dynamics::SpringCoefficients,
     crate::dynamics::solver::MotorParameters,
-    crate::math::{DIM, SIMD_WIDTH, SimdPose, SimdReal},
+    crate::dynamics::SpringCoefficients,
+    crate::math::{SimdPose, SimdReal, DIM, SIMD_WIDTH},
     crate::na::SimdValue,
     crate::utils::ScalarType,
 };
@@ -28,6 +29,10 @@ pub struct JointConstraintBuilder {
     /// The per-dof impulses written back at the end of the previous step, used to
     /// seed the constraint impulses when joint warm-starting is enabled.
     prev_dof_impulses: crate::math::SpatialVector,
+    row_count: usize,
+    last_r1: Vector,
+    acc_force_impulse: Vector,
+    acc_torque_impulse: AngVector,
 }
 
 impl JointConstraintBuilder {
@@ -54,6 +59,10 @@ impl JointConstraintBuilder {
             }),
             constraint_id: *out_constraint_id,
             prev_dof_impulses: joint.impulses,
+            row_count: 0,
+            last_r1: Default::default(),
+            acc_force_impulse: Default::default(),
+            acc_torque_impulse: Default::default(),
         };
         // Since solver body poses are given in center-of-mass space,
         // we need to transform the anchors to that space.
@@ -79,7 +88,7 @@ impl JointConstraintBuilder {
     }
 
     pub fn update(
-        &self,
+        &mut self,
         params: &IntegrationParameters,
         substep_id: usize,
         // `Some(warmstart_coefficient)` when joint warm-starting is enabled.
@@ -112,6 +121,17 @@ impl JointConstraintBuilder {
 
         let out_rows = &mut out[self.constraint_id..];
 
+        if substep_id == 0 {
+            self.acc_force_impulse = Default::default();
+            self.acc_torque_impulse = Default::default();
+        } else {
+            for row in &out_rows[..self.row_count] {
+                let df = row.lin_jac * row.impulse;
+                self.acc_force_impulse += df;
+                self.acc_torque_impulse += row.ang_jac1 * row.impulse - self.last_r1.gcross(df);
+            }
+        }
+
         // When warm-starting, keep the impulses accumulated by the previous substep
         // across the row rebuild (the row layout only depends on the static joint
         // configuration, so it is stable across the substeps of a step).
@@ -124,7 +144,7 @@ impl JointConstraintBuilder {
             }
         }
 
-        let len = JointConstraint::<Real, 1>::update(
+        let (len, r1) = JointConstraint::<Real, 1>::update(
             params,
             self.joint_id,
             &joint_body1,
@@ -135,6 +155,8 @@ impl JointConstraintBuilder {
             &self.ang_limits,
             out_rows,
         );
+        self.row_count = len;
+        self.last_r1 = r1;
 
         if let Some(coeff) = warmstart {
             if substep_id == 0 {
@@ -154,6 +176,23 @@ impl JointConstraintBuilder {
                 }
             }
         }
+    }
+
+    pub fn writeback_total_impulses(
+        &self,
+        out: &[JointConstraint<Real, 1>],
+        joints_all: &mut [crate::dynamics::JointGraphEdge],
+    ) {
+        let mut total_f = self.acc_force_impulse;
+        let mut total_t = self.acc_torque_impulse;
+        for row in &out[self.constraint_id..self.constraint_id + self.row_count] {
+            let df = row.lin_jac * row.impulse;
+            total_f += df;
+            total_t += row.ang_jac1 * row.impulse - self.last_r1.gcross(df);
+        }
+        let joint = &mut joints_all[self.joint_id].weight;
+        joint.total_force_impulse = total_f;
+        joint.total_torque_impulse = total_t;
     }
 }
 
@@ -210,6 +249,10 @@ pub struct JointConstraintBuilderSimd {
     ii1: <SimdReal as ScalarType>::AngInertia,
     im2: <SimdReal as ScalarType>::Vector,
     ii2: <SimdReal as ScalarType>::AngInertia,
+    row_count: usize,
+    last_r1: <SimdReal as ScalarType>::Vector,
+    acc_force_impulse: <SimdReal as ScalarType>::Vector,
+    acc_torque_impulse: <SimdReal as ScalarType>::AngVector,
 }
 
 impl JointConstraintBuilderSimd {
@@ -251,11 +294,9 @@ impl JointConstraintBuilderSimd {
 
         let locked_axes = joint[0].data.locked_axes.bits();
         let limit_axes = joint[0].data.limit_axes.bits() & !locked_axes;
-        debug_assert!(
-            joint
-                .iter()
-                .all(|j| j.data.simd_row_signature() == joint[0].data.simd_row_signature())
-        );
+        debug_assert!(joint
+            .iter()
+            .all(|j| j.data.simd_row_signature() == joint[0].data.simd_row_signature()));
 
         #[cfg(feature = "dim2")]
         let ang_motor = |ii: usize| &joint[ii].data.motors[crate::math::DIM];
@@ -328,6 +369,10 @@ impl JointConstraintBuilderSimd {
             ii1: Default::default(),
             im2: Default::default(),
             ii2: Default::default(),
+            row_count: 0,
+            last_r1: Default::default(),
+            acc_force_impulse: Default::default(),
+            acc_torque_impulse: Default::default(),
         };
 
         *out_constraint_id += joint_num_constraints(joint[0]);
@@ -418,6 +463,17 @@ impl JointConstraintBuilderSimd {
 
         let out_rows = &mut out[self.constraint_id..];
 
+        if substep_id == 0 {
+            self.acc_force_impulse = Default::default();
+            self.acc_torque_impulse = Default::default();
+        } else {
+            for row in &out_rows[..self.row_count] {
+                let df = row.lin_jac * row.impulse;
+                self.acc_force_impulse += df;
+                self.acc_torque_impulse += row.ang_jac1 * row.impulse - self.last_r1.gcross(df);
+            }
+        }
+
         // The (2D) angular motor row's wide parameters, from the gathered
         // per-lane motor data (`MotorModel::combine_coefficients` +
         // `JointMotor::motor_params`, wide).
@@ -465,7 +521,7 @@ impl JointConstraintBuilderSimd {
             }
         }
 
-        let len = JointConstraint::<SimdReal, SIMD_WIDTH>::update(
+        let (len, r1) = JointConstraint::<SimdReal, SIMD_WIDTH>::update(
             params,
             self.joint_id,
             &joint_body1,
@@ -480,6 +536,8 @@ impl JointConstraintBuilderSimd {
             ang_motor_params.as_ref(),
             out_rows,
         );
+        self.row_count = len;
+        self.last_r1 = r1;
 
         if let Some(coeff) = warmstart {
             let coeff = SimdReal::splat(coeff);
@@ -503,6 +561,43 @@ impl JointConstraintBuilderSimd {
                 for (row, prev) in out_rows[..len].iter_mut().zip(prev_impulses.iter()) {
                     row.impulse = *prev * coeff;
                 }
+            }
+        }
+    }
+
+    pub fn writeback_total_impulses(
+        &self,
+        out: &[JointConstraint<SimdReal, SIMD_WIDTH>],
+        joints_all: &mut [crate::dynamics::JointGraphEdge],
+    ) {
+        let mut total_f = self.acc_force_impulse;
+        let mut total_t = self.acc_torque_impulse;
+        for row in &out[self.constraint_id..self.constraint_id + self.row_count] {
+            let df = row.lin_jac * row.impulse;
+            total_f += df;
+            total_t += row.ang_jac1 * row.impulse - self.last_r1.gcross(df);
+        }
+        let fx: [Real; SIMD_WIDTH] = total_f.x.into();
+        let fy: [Real; SIMD_WIDTH] = total_f.y.into();
+        #[cfg(feature = "dim3")]
+        let fz: [Real; SIMD_WIDTH] = total_f.z.into();
+        #[cfg(feature = "dim2")]
+        let t: [Real; SIMD_WIDTH] = total_t.into();
+        #[cfg(feature = "dim3")]
+        let (tx, ty, tz): ([Real; SIMD_WIDTH], [Real; SIMD_WIDTH], [Real; SIMD_WIDTH]) =
+            (total_t.x.into(), total_t.y.into(), total_t.z.into());
+
+        for ii in 0..SIMD_WIDTH {
+            let joint = &mut joints_all[self.joint_id[ii]].weight;
+            #[cfg(feature = "dim2")]
+            {
+                joint.total_force_impulse = Vector::new(fx[ii], fy[ii]);
+                joint.total_torque_impulse = t[ii];
+            }
+            #[cfg(feature = "dim3")]
+            {
+                joint.total_force_impulse = Vector::new(fx[ii], fy[ii], fz[ii]);
+                joint.total_torque_impulse = Vector::new(tx[ii], ty[ii], tz[ii]);
             }
         }
     }
