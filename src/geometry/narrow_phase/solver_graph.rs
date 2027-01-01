@@ -123,6 +123,16 @@ impl NarrowPhase {
         }
     }
 
+    /// Forces the solver contact graph and the force-event pair list to be rebuilt by the next
+    /// [`Self::maintain_solver_contact_graph`].
+    ///
+    /// Needed after a contact update that isn't followed by that maintenance: the pairs it
+    /// changed are forgotten when the next contact update starts.
+    pub(crate) fn invalidate_solver_contact_graph(&mut self) {
+        self.solver_graph_valid = false;
+        self.force_list_valid = false;
+    }
+
     /// Maintains the persistent per-color [`SolverContactGraph`]:
     /// full rebuild when the awake set shifts (epoch bump),
     /// else only this step's fully-updated pairs reconcile — unchanged manifolds keep their slots.
