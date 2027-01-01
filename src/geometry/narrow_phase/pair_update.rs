@@ -144,11 +144,13 @@ pub(super) fn process_pair(
 
                 if drift <= state.max_drift && rot_cos > 0.98 {
                     // Recycling can't change the qualified-manifold count: only recompute
-                    // a count-cleared hint (pair slept, or state was deserialized).
+                    // a count-cleared hint (pair slept, or state was deserialized), or one
+                    // without an awake dynamic body (the contact's start woke the body up
+                    // after the hint was computed).
                     // SAFETY: each pair is processed at most once per update (disjoint slots).
                     let mut requalified = false;
                     let hint = unsafe { &mut *hints_ptr.0.add(edge_id as usize) };
-                    if *hint & PAIR_HINT_COUNT_MASK == 0 {
+                    if *hint & PAIR_HINT_COUNT_MASK == 0 || *hint & PAIR_HINT_DYN_BIT == 0 {
                         let dyn_awake = |co: &crate::geometry::Collider| {
                             co.parent.is_some_and(|p| {
                                 let rb = &bodies[p.handle];

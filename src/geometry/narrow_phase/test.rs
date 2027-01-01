@@ -5,7 +5,7 @@ use crate::alloc_prelude::*;
 use crate::math::Vector;
 use crate::prelude::{
     CCDSolver, ColliderBuilder, DefaultBroadPhase, IntegrationParameters, PhysicsPipeline,
-    RigidBodyBuilder,
+    PhysicsWorld, RigidBodyBuilder,
 };
 use std::println;
 
@@ -288,5 +288,31 @@ pub fn collider_set_parent_no_self_intersection() {
         contact_pair.manifolds().len(),
         1,
         "There should be a contact manifold."
+    );
+}
+
+/// Test for https://github.com/dimforge/rapier/issues/1113.
+#[test]
+fn contact_found_while_asleep_is_solved_once_awake() {
+    // The block starts asleep, slightly above the thin ground. Their contact is first
+    // detected by the step that wakes the block up.
+    let mut world = PhysicsWorld::new();
+    world.gravity = Vector::Y * -9.81;
+    world.insert_collider(ColliderBuilder::cuboid(1.0, 0.03, 1.0), None);
+    let (block, _) = world.insert(
+        RigidBodyBuilder::dynamic()
+            .translation(Vector::Y * 0.05)
+            .sleeping(true),
+        ColliderBuilder::cuboid(0.08, 0.016, 0.08),
+    );
+
+    for _ in 0..60 {
+        world.step();
+    }
+
+    let y = world.bodies[block].translation().y;
+    assert!(
+        (y - 0.046).abs() < 0.005,
+        "the block didn't rest on the ground: y = {y}"
     );
 }
