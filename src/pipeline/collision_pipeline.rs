@@ -117,6 +117,8 @@ impl CollisionPipeline {
             events,
             None,
         );
+        // Only the physics pipeline maintains the solver contact graph.
+        narrow_phase.invalidate_solver_contact_graph();
         narrow_phase.compute_intersections(
             islands,
             bodies,
@@ -324,5 +326,36 @@ mod tests {
         }
 
         assert!(hit, "No hit found");
+    }
+
+    /// Test for https://github.com/dimforge/rapier/issues/1105.
+    #[test]
+    pub fn detect_collisions_between_steps() {
+        use crate::prelude::*;
+
+        // The obstacle is on a diagonal, so the broad-phase keeps the pair without a contact.
+        let position = |offset: Real| (Vector::X + Vector::Y) * offset;
+
+        // (offset before, offset after): a contact that ends, and one that starts.
+        for (before, after) in [(1.42, 1.44), (1.44, 1.35)] {
+            let mut world = PhysicsWorld::new();
+            world.gravity = Vector::ZERO;
+            let (ball, _) = world.insert(
+                RigidBodyBuilder::dynamic().can_sleep(false),
+                ColliderBuilder::ball(1.0).contact_force_event_threshold(0.0),
+            );
+            let obstacle = world.insert_collider(
+                ColliderBuilder::ball(1.0).translation(position(before)),
+                None,
+            );
+            world.step();
+
+            world.colliders[obstacle].set_translation(position(after));
+            world.detect_collisions(&(), &());
+            world.step();
+
+            let pushed = world.bodies[ball].translation().x < -1.0e-4;
+            assert_eq!(pushed, after < before, "before: {before}, after: {after}");
+        }
     }
 }
